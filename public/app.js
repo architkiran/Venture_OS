@@ -1,4 +1,4 @@
-import { h, toast, modal, field, label } from './ui.js';
+import { h, toast, modal, field, label, badge, ago } from './ui.js';
 import { get, post } from './api.js';
 import { commandCentre } from './pages/command.js';
 import { venturesPage } from './pages/ventures.js';
@@ -37,8 +37,28 @@ async function loginView() {
 }
 
 async function refreshBadge() {
-  if (state.me?.role !== 'founder') return;
-  try { const a = await get('/approvals?status=pending', { quiet: true }); state.pending = a.length; const el = document.getElementById('nav-count'); if (el) { el.textContent = a.length; el.style.display = a.length ? '' : 'none'; } } catch { /* ignore */ }
+  if (state.me?.role === 'founder') {
+    try { const a = await get('/approvals?status=pending', { quiet: true }); state.pending = a.length; const el = document.getElementById('nav-count'); if (el) { el.textContent = a.length; el.style.display = a.length ? '' : 'none'; } } catch { /* ignore */ }
+  }
+  try {
+    const n = await get('/notifications', { quiet: true });
+    state.notifications = n;
+    const el = document.getElementById('bell-count');
+    if (el) { el.textContent = n.unread > 99 ? '99+' : String(n.unread); el.style.display = n.unread ? '' : 'none'; }
+  } catch { /* ignore */ }
+}
+
+function notificationsPanel() {
+  const n = state.notifications ?? { notifications: [], unread: 0, note: '' };
+  const body = h('div', { class: 'stack' },
+    h('p', { class: 'muted small' }, n.note),
+    n.notifications.length
+      ? h('div', { class: 'stack' }, n.notifications.map((x) => h('div', { class: 'tile' + (x.is_read ? ' muted' : '') },
+        h('div', { class: 'row', style: 'justify-content:space-between;gap:8px' }, badge(x.kind === 'task_failed' ? 'warn' : '', label(x.kind)), h('span', { class: 'muted small' }, ago(x.created_at))),
+        h('div', null, x.message),
+        h('div', { class: 'small muted' }, x.venture_name ?? 'Portfolio'))))
+      : h('div', { class: 'empty' }, 'Nothing here.'));
+  modal('Notifications', body, n.unread ? [{ label: 'Mark all read', run: async () => { await post('/notifications/read', {}); await refreshBadge(); } }] : []);
 }
 
 async function render() {
@@ -93,6 +113,7 @@ function shell() {
       h('div', { class: 'top' }, h('button', { class: 'btn sidebtn', 'aria-label': 'Menu', onclick: () => document.getElementById('side').classList.toggle('open') }, 'Menu'), searchBox(),
         h('div', { style: 'flex:1' }),
         state.me.role === 'founder' ? h('button', { class: 'btn', onclick: () => quickCommand().catch(() => {}) }, 'Quick command  ', h('span', { class: 'muted small' }, 'Ctrl+K')) : null,
+        h('button', { class: 'btn', 'aria-label': 'Notifications', onclick: () => notificationsPanel() }, 'Alerts', h('span', { class: 'count', id: 'bell-count', style: 'display:none;margin-left:6px' }, '0')),
         h('button', { class: 'btn', onclick: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('vos-theme', t); } catch { /* ignore */ } }, 'aria-label': 'Toggle theme' }, 'Theme')),
       h('div', { id: 'content' }))));
 }

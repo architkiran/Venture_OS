@@ -14,6 +14,7 @@ import { addContact, createDeal, moveDeal, noteDeal, closeDeal } from './sales.j
 import { createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
 import { createPolicy } from './policies.js';
 import { createWorkflow, startRun } from './workflows.js';
+import { createCampaign, setCampaignStatus, addResult, attributeContact } from './marketing.js';
 
 /** Demo data only. Every venture is flagged is_demo and named "[Demo] ...". Figures are generated, not real. */
 export async function seedDemo(ctx) {
@@ -141,6 +142,21 @@ export async function seedDemo(ctx) {
       reason: 'Demo policy. Small, budgeted build requests this agent already runs weekly.',
       max_per_day: 2, max_amount_cents: 50000, max_spend_cents_per_month: 150000, expires_on: addDays(today, 45) });
   }
+
+  // Campaigns with real tagged spend and real attribution, so the numbers are computed not typed.
+  const camp1 = createCampaign(ctx, actor, tv, { name: 'Demo: QA newsletter', objective: 'Reach QA leads in regulated food production.', channel: 'content', currency: 'USD', budget_cents: 60000, starts_on: addDays(today, -40) }).id;
+  setCampaignStatus(ctx, actor, tv, camp1, 'running');
+  addExpense(ctx, actor, tv, { category: 'marketing', amount_cents: 24000, currency: 'USD', occurred_on: addDays(today, -30), description: 'Demo: newsletter sponsorship', campaign_id: camp1 }, { is_demo: 1 });
+  addExpense(ctx, actor, tv, { category: 'marketing', amount_cents: 12000, currency: 'USD', occurred_on: addDays(today, -10), description: 'Demo: second placement', campaign_id: camp1 }, { is_demo: 1 });
+  addResult(ctx, actor, tv, camp1, { metric: 'reach', value: 4200, measured_on: addDays(today, -9), source_note: 'Demo: figure from the newsletter owner' });
+  addResult(ctx, actor, tv, camp1, { metric: 'replies', value: 9, measured_on: addDays(today, -9), source_note: 'Demo: counted by hand in the shared inbox' });
+  const camp2 = createCampaign(ctx, actor, tv, { name: 'Demo: Food safety trade fair', objective: 'Meet QA leads in person.', channel: 'events', currency: 'USD', budget_cents: 150000, starts_on: addDays(today, -20), ends_on: addDays(today, -18) }).id;
+  setCampaignStatus(ctx, actor, tv, camp2, 'running');
+  setCampaignStatus(ctx, actor, tv, camp2, 'finished', addDays(today, -18));
+  addExpense(ctx, actor, tv, { category: 'marketing', amount_cents: 165000, currency: 'USD', occurred_on: addDays(today, -20), description: 'Demo: stand and travel', campaign_id: camp2 }, { is_demo: 1 });
+  addResult(ctx, actor, tv, camp2, { metric: 'meetings', value: 12, measured_on: addDays(today, -18), source_note: 'Demo: counted from the sign-up sheet' });
+  attributeContact(ctx, actor, tv, c1, camp1);
+  attributeContact(ctx, actor, tv, c3, camp2);
 
   // A recurring workflow, run once, so Operations shows a real run rather than an empty shell.
   const opsAgent = get(ctx.db, 'SELECT * FROM agents WHERE venture_id=? AND role=?', ventures.trace.id, 'general_manager');

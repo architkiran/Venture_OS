@@ -51,7 +51,7 @@ export const VENTURE_AGENT_ROLES = {
   market_research: { name: 'Market Research Agent', objective: 'Record evidence with source, date and confidence; separate evidence from assumptions.', tools: ['research.add_evidence', 'document.draft'], level: 1 },
   product_manager: { name: 'Product Manager', objective: 'Maintain requirements and roadmap; send approved build briefs to the AI Company.', tools: ['document.draft', 'aicompany.submit_brief', 'aicompany.poll'], level: 2 },
   engineering: { name: 'Engineering Agent', objective: 'Track builds and deployments produced through the AI Company.', tools: ['aicompany.poll', 'risk.register'], level: 2 },
-  marketing: { name: 'Marketing Agent', objective: 'Draft positioning and campaigns. Publishing needs approval.', tools: ['document.draft', 'outreach.send_email'], level: 1 },
+  marketing: { name: 'Marketing Agent', objective: 'Draft positioning and campaigns. Publishing needs approval.', tools: ['document.draft', 'marketing.draft_campaign', 'outreach.send_email'], level: 1 },
   sales: { name: 'Sales Agent', objective: 'Maintain pipeline and draft outreach. External outreach needs approval.', tools: ['document.draft', 'outreach.send_email'], level: 1 },
   customer_success: { name: 'Customer Success Agent', objective: 'Categorise support requests and draft replies.', tools: ['document.draft', 'risk.register'], level: 1 },
   finance: { name: 'Finance Agent', objective: 'Track venture revenue and expenses and flag discrepancies.', tools: ['finance.summarize', 'risk.register'], level: 0 },

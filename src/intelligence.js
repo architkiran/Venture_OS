@@ -59,18 +59,36 @@ export function answer(ctx, key, ventureIds, endDate = dayOf(ctx.iso())) {
     return out(rising.length ? `Costs rose most at ${rising[0].venture.label} (+${rising[0].change_pct}%).` : 'No venture shows rising costs where both periods have data.', rows, missing);
   }
   if (key === 'needs_attention' || key === 'this_week') {
+    // Every term is a count of something stored, and every term is shown, so the ranking can be argued with.
+    const WEIGHTS = { pending_approvals: 3, failed_tasks: 2, high_or_critical_risks: 3, tickets_awaiting_first_reply: 3, unsent_agent_drafts: 1, deals_closing_soon: 2, workflow_runs_stuck: 2, inactive_over_14_days: 2 };
     const rows = ventures.map((v) => {
-      const pending = get(ctx.db, `SELECT COUNT(*) n FROM approvals WHERE venture_id=? AND status='pending'`, v.id).n;
-      const failed = get(ctx.db, `SELECT COUNT(*) n FROM tasks WHERE venture_id=? AND status='failed'`, v.id).n;
-      const crit = get(ctx.db, `SELECT COUNT(*) n FROM risks WHERE venture_id=? AND status<>'closed' AND severity IN ('high','critical')`, v.id).n;
+      const n = (sql, ...args) => get(ctx.db, sql, v.id, ...args).n;
       const last = get(ctx.db, 'SELECT MAX(at) m FROM audit_events WHERE venture_id=?', v.id).m;
       const staleDays = last ? Math.floor((ctx.now().getTime() - new Date(last).getTime()) / 864e5) : null;
-      const score = pending * 3 + failed * 2 + crit * 3 + (staleDays !== null && staleDays > 14 ? 2 : 0);
-      return { venture: link('venture', v.id, v.name), pending_approvals: pending, failed_tasks: failed, high_or_critical_risks: crit, days_since_last_activity: staleDays, attention_score: score };
+      const parts = {
+        pending_approvals: n(`SELECT COUNT(*) n FROM approvals WHERE venture_id=? AND status='pending'`),
+        failed_tasks: n(`SELECT COUNT(*) n FROM tasks WHERE venture_id=? AND status='failed'`),
+        high_or_critical_risks: n(`SELECT COUNT(*) n FROM risks WHERE venture_id=? AND status<>'closed' AND severity IN ('high','critical')`),
+        tickets_awaiting_first_reply: n(`SELECT COUNT(*) n FROM tickets WHERE venture_id=? AND first_response_at IS NULL AND status NOT IN ('resolved','closed')`),
+        unsent_agent_drafts: n(`SELECT COUNT(*) n FROM ticket_messages WHERE venture_id=? AND is_draft=1`),
+        deals_closing_soon: n(`SELECT COUNT(*) n FROM deals WHERE venture_id=? AND status='open' AND expected_close_on IS NOT NULL AND expected_close_on<=?`, addDays(endDate, 14)),
+        workflow_runs_stuck: n(`SELECT COUNT(*) n FROM workflow_runs r WHERE r.venture_id=? AND EXISTS (SELECT 1 FROM workflow_run_steps rs JOIN tasks t ON t.id=rs.task_id WHERE rs.run_id=r.id AND t.status IN ('failed','awaiting_approval'))`),
+        inactive_over_14_days: staleDays !== null && staleDays > 14 ? 1 : 0,
+      };
+      const score = Object.entries(parts).reduce((sum, [k2, val]) => sum + val * WEIGHTS[k2], 0);
+      const why = Object.entries(parts).filter(([, val]) => val > 0).map(([k2, val]) => `${val} ${k2.replace(/_/g, ' ')}`);
+      return { venture: link('venture', v.id, v.name), ...parts, days_since_last_activity: staleDays, attention_score: score, reasons: why };
     }).sort((a, b) => b.attention_score - a.attention_score);
     const top = rows.filter((r) => r.attention_score > 0);
-    const text = top.length ? `${top[0].venture.label} needs attention first (score ${top[0].attention_score}: ${top[0].pending_approvals} approvals, ${top[0].failed_tasks} failed tasks, ${top[0].high_or_critical_risks} high or critical risks).` : 'Nothing is flagged. That only covers approvals, failed tasks, risks and inactivity.';
-    return out(key === 'this_week' ? `${text} Clear pending approvals before anything else.` : text, rows, ['Score is a transparent count: 3 per pending approval, 2 per failed task, 3 per high or critical risk, 2 for 14+ days of inactivity.']);
+    const text = top.length
+      ? `${top[0].venture.label} needs attention first (score ${top[0].attention_score}: ${top[0].reasons.join(', ')}).`
+      : 'Nothing is flagged. That covers approvals, failed tasks, risks, unanswered tickets, unsent drafts, deals closing soon, stuck workflow runs and inactivity, and nothing else.';
+    const first = top[0] && top[0].pending_approvals ? 'Clear the pending approvals first; nothing behind them can move.'
+      : top[0] && top[0].tickets_awaiting_first_reply ? 'Answer the waiting tickets first; a customer is holding.'
+        : top[0] ? 'Start with the highest line above.' : 'Nothing is waiting on you in the records.';
+    return out(key === 'this_week' ? `${text} ${first}` : text, rows,
+      [`Score is a transparent count: ${Object.entries(WEIGHTS).map(([k2, w]) => `${w} per ${k2.replace(/_/g, ' ')}`).join(', ')}.`,
+        'It measures what is waiting or broken in the records. It is not a judgement about which business matters most.']);
   }
   if (key === 'experiments_customers') {
     const rows = all(ctx.db, `SELECT e.id, e.hypothesis, e.venture_id, v.name vname, COUNT(c.id) customers FROM experiments e JOIN ventures v ON v.id=e.venture_id LEFT JOIN customers c ON c.source_experiment_id=e.id WHERE e.venture_id IN (${ventureIds.map(() => '?').join(',') || "''"}) GROUP BY e.id ORDER BY customers DESC`, ...ventureIds)

@@ -16,6 +16,7 @@ const CAPS = {
   'tasks.write': ['venture_admin', 'product', 'marketing', 'sales', 'support'],
   'evidence.write': ['venture_admin', 'product', 'marketing', 'sales'],
   'product.write': ['venture_admin', 'product'],
+  'marketing.write': ['venture_admin', 'marketing'],
   'sales.write': ['venture_admin', 'sales'],
   'support.write': ['venture_admin', 'support'],
   'customers.read': ['venture_admin', 'sales', 'support'],

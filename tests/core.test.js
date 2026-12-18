@@ -302,3 +302,58 @@ test('archiving a venture blocks new tasks', async () => {
   await t.f('PATCH', `/ventures/${v.id}`, { status: 'archived' });
   assert.equal((await t.f('POST', '/tasks', { venture_id: v.id, title: 'x' })).status, 409);
 });
+
+test('the portfolio views read the pipeline, support and workflow records too', async () => {
+  const t = await start();
+  const vid = (await t.f('POST', '/ventures', { name: 'Shiplog', description: 'Release notes for teams' })).data.id;
+  await t.f('POST', `/ventures/${vid}/deals`, { title: 'Kestrel Foods', amount_cents: 240000, currency: 'USD', expected_close_on: '2026-12-22' });
+  await t.f('POST', `/ventures/${vid}/tickets`, { subject: 'Export fails', body: 'It times out on long ranges.', channel: 'email' });
+
+  const row = (await t.f('GET', '/portfolio/overview')).data.ventures.find((v) => v.id === vid);
+  assert.equal(row.pipeline.open_deals, 1);
+  assert.equal(row.pipeline.value_cents, 240000);
+  assert.match(row.pipeline.note, /Not revenue/);
+  assert.equal(row.support.awaiting_first_reply, 1);
+  assert.match(row.next_action, /ticket\(s\) nobody has replied to/);
+
+  const a = (await t.f('GET', '/intelligence/needs_attention')).data;
+  const mine = a.evidence.find((e) => e.venture.id === vid);
+  assert.equal(mine.tickets_awaiting_first_reply, 1);
+  assert.equal(mine.deals_closing_soon, 1);
+  assert.ok(mine.attention_score >= 5, 'an unanswered ticket and a deal closing soon both count');
+  assert.match(a.answer, /tickets awaiting first reply/);
+  assert.match(a.missing_data.join(' '), /not a judgement about which business matters most/);
+
+  const week = (await t.f('GET', '/intelligence/this_week')).data;
+  assert.match(week.answer, /a customer is holding/);
+  t.close();
+});
+
+test('alerts are written when work fails or waits, and read state is per person', async () => {
+  const t = await start();
+  const vid = (await t.f('POST', '/ventures', { name: 'Shiplog', description: 'Release notes for teams' })).data.id;
+  const sales = (await t.f('POST', `/ventures/${vid}/agents`, { name: 'Sales', role: 'sales', objective: 'Pipeline', autonomy_level: 1, tools: ['outreach.send_email'] })).data;
+  const task = (await t.f('POST', '/tasks', { venture_id: vid, title: 'Send the pilot note', agent_id: sales.id, tool_name: 'outreach.send_email', tool_input: { to: ['a@example.com'], subject: 'Pilot', body: 'Hello there' }, approval: { rationale: 'They asked for a pilot', expected_benefit: 'A pilot starts', downside: 'Email is not implemented' } })).data;
+
+  let n = (await t.f('GET', '/notifications')).data;
+  assert.equal(n.unread, 1);
+  assert.match(n.notifications[0].message, /Approval needed/);
+  assert.equal(n.notifications[0].venture_name, 'Shiplog');
+
+  const appr = (await t.f('GET', '/approvals')).data.find((a) => a.task_id === task.id);
+  await t.f('POST', `/approvals/${appr.id}/approve`, { note: 'go' });
+  await t.f('POST', '/runtime/tick', {});
+  n = (await t.f('GET', '/notifications')).data;
+  assert.equal(n.unread, 2);
+  assert.ok(n.notifications.some((x) => x.kind === 'task_failed' && /No email was sent/.test(x.message)));
+
+  const member = await t.member('viewer@example.com', vid, 'venture_admin');
+  assert.equal((await member('GET', '/notifications')).data.unread, 2, 'a member sees alerts for their own ventures');
+  await t.f('POST', '/notifications/read', {});
+  assert.equal((await t.f('GET', '/notifications')).data.unread, 0);
+  assert.equal((await member('GET', '/notifications')).data.unread, 2, 'one person reading does not clear it for another');
+
+  const outsider = await t.member('nobody@example.com', (await t.f('POST', '/ventures', { name: 'Elsewhere', description: 'A different venture entirely' })).data.id, 'product');
+  assert.equal((await outsider('GET', '/notifications')).data.unread, 0, 'alerts do not leak across ventures');
+  t.close();
+});

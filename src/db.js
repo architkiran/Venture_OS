@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS expense_records (
   category TEXT NOT NULL CHECK (category IN ('hosting','ai_models','marketing','software','contractors','payment_fees','other')),
   amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0), currency TEXT NOT NULL, occurred_on TEXT NOT NULL,
   description TEXT, source TEXT NOT NULL DEFAULT 'manual', basis TEXT NOT NULL DEFAULT 'actual' CHECK (basis IN ('actual','estimated','forecast')),
-  is_demo INTEGER NOT NULL DEFAULT 0, created_by TEXT, created_at TEXT NOT NULL
+  campaign_id TEXT, is_demo INTEGER NOT NULL DEFAULT 0, created_by TEXT, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS fx_rates (
   from_currency TEXT NOT NULL, to_currency TEXT NOT NULL, rate REAL NOT NULL CHECK (rate > 0),
@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   email TEXT, phone TEXT, company TEXT, role_title TEXT,
   source TEXT NOT NULL CHECK (source IN ('inbound','referral','event','outbound','existing_customer','other')),
   consent_basis TEXT NOT NULL CHECK (consent_basis IN ('explicit_opt_in','existing_customer','inbound_request','public_business_contact','none_recorded')),
-  customer_id TEXT REFERENCES customers(id), notes TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL
+  customer_id TEXT REFERENCES customers(id), campaign_id TEXT, notes TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS deals (
   id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), contact_id TEXT REFERENCES contacts(id),
@@ -287,9 +287,31 @@ CREATE TABLE IF NOT EXISTS workflow_run_steps (
   task_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY (run_id, step_id)
 );
 
+CREATE TABLE IF NOT EXISTS campaigns (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), name TEXT NOT NULL,
+  objective TEXT NOT NULL DEFAULT '',
+  channel TEXT NOT NULL CHECK (channel IN ('content','search_ads','social_ads','social_organic','events','partnerships','direct_outreach','other')),
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','running','paused','finished')),
+  starts_on TEXT, ends_on TEXT, budget_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (venture_id, name)
+);
+CREATE TABLE IF NOT EXISTS campaign_results (
+  id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES campaigns(id), venture_id TEXT NOT NULL REFERENCES ventures(id),
+  measured_on TEXT NOT NULL,
+  metric TEXT NOT NULL CHECK (metric IN ('reach','clicks','signups','replies','meetings','other')),
+  value REAL NOT NULL CHECK (value >= 0), source_note TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY, user_id TEXT, venture_id TEXT, kind TEXT NOT NULL, message TEXT NOT NULL,
   entity_type TEXT, entity_id TEXT, read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notif ON notifications(venture_id, created_at);
+CREATE TABLE IF NOT EXISTS notification_reads (
+  notification_id TEXT NOT NULL REFERENCES notifications(id), user_id TEXT NOT NULL REFERENCES users(id),
+  read_at TEXT NOT NULL, PRIMARY KEY (notification_id, user_id)
 );
 `;
 

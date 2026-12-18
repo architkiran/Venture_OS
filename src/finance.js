@@ -16,6 +16,7 @@ export const RevenueInput = z.object({
 export const ExpenseInput = z.object({
   category: z.enum(EXPENSE_CATEGORIES), amount_cents: cents.nonnegative(), currency: cur, occurred_on: date,
   description: z.string().max(300).optional(), basis: z.enum(['actual', 'estimated', 'forecast']).default('actual'),
+  campaign_id: z.string().optional(),
 });
 
 export function addRevenue(ctx, actor, ventureId, input, { source = 'manual', is_demo = 0 } = {}) {
@@ -30,10 +31,12 @@ export function addRevenue(ctx, actor, ventureId, input, { source = 'manual', is
 
 export function addExpense(ctx, actor, ventureId, input, { source = 'manual', is_demo = 0 } = {}) {
   const v = ExpenseInput.parse(input);
+  if (v.campaign_id && !get(ctx.db, 'SELECT 1 x FROM campaigns WHERE id=? AND venture_id=?', v.campaign_id, ventureId)) throw bad('Unknown campaign for this venture');
+  if (v.campaign_id && v.category !== 'marketing') throw bad('Only a marketing expense can be tagged to a campaign');
   const eid = id();
-  run(ctx.db, `INSERT INTO expense_records (id,venture_id,category,amount_cents,currency,occurred_on,description,source,basis,is_demo,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-    eid, ventureId, v.category, v.amount_cents, v.currency, v.occurred_on, v.description ?? null, source, v.basis, is_demo, actor.id, ctx.iso());
-  audit(ctx, { actor, venture_id: ventureId, action: 'expense.recorded', entity_type: 'expense_record', entity_id: eid, detail: { category: v.category, amount_cents: v.amount_cents, currency: v.currency, source } });
+  run(ctx.db, `INSERT INTO expense_records (id,venture_id,category,amount_cents,currency,occurred_on,description,source,basis,campaign_id,is_demo,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    eid, ventureId, v.category, v.amount_cents, v.currency, v.occurred_on, v.description ?? null, source, v.basis, v.campaign_id ?? null, is_demo, actor.id, ctx.iso());
+  audit(ctx, { actor, venture_id: ventureId, action: 'expense.recorded', entity_type: 'expense_record', entity_id: eid, detail: { category: v.category, amount_cents: v.amount_cents, currency: v.currency, source, campaign_id: v.campaign_id ?? null } });
   return eid;
 }
 

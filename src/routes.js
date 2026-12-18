@@ -12,6 +12,7 @@ import { tick } from './runtime.js';
 import { addRevenue, addExpense, importCsv, summarize, customerCounts, setFxRate, monthlyEquivalent, convert } from './finance.js';
 import { generateWeekly, generatePortfolioBriefing, reportView, addDays, dayOf } from './reports.js';
 import { answer, QUESTIONS } from './intelligence.js';
+import { marketingOverview, createCampaign, setCampaignStatus, addResult, attributeContact, CHANNELS, METRICS } from './marketing.js';
 import { pipeline, addContact, createDeal, moveDeal, noteDeal, closeDeal, STAGES as DEAL_STAGES, CONSENT_BASES } from './sales.js';
 import { supportOverview, createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
 import { workflowsOverview, createWorkflow, updateWorkflow, startRun, runView } from './workflows.js';
@@ -99,13 +100,17 @@ export function buildRouter(ctx) {
       const last = get(ctx.db, 'SELECT MAX(at) m, (SELECT action FROM audit_events WHERE venture_id=? ORDER BY seq DESC LIMIT 1) a FROM audit_events WHERE venture_id=?', vid, vid);
       const next = get(ctx.db, `SELECT title FROM tasks WHERE venture_id=? AND status IN ('awaiting_approval','queued','planned') ORDER BY (status='awaiting_approval') DESC, priority LIMIT 1`, vid);
       const pend = get(ctx.db, `SELECT COUNT(*) n FROM approvals WHERE venture_id=? AND status='pending'`, vid).n;
+      const waiting = get(ctx.db, `SELECT COUNT(*) n FROM tickets WHERE venture_id=? AND first_response_at IS NULL AND status NOT IN ('resolved','closed')`, vid).n;
+      const pipe = canCust ? all(ctx.db, `SELECT amount_cents, currency FROM deals WHERE venture_id=? AND status='open'`, vid) : null;
       rows.push({
+        pipeline: pipe ? { open_deals: pipe.length, value_cents: pipe.filter((d) => d.currency === v.base_currency).reduce((s, d) => s + d.amount_cents, 0), currency: v.base_currency, note: 'Amounts entered on open deals. Not revenue and not a forecast.' } : null,
+        support: canCust ? { awaiting_first_reply: waiting } : null,
         id: v.id, name: v.name, stage: v.stage, status: v.status, is_demo: !!v.is_demo,
         revenue: f ? { value_cents: rev, currency: v.base_currency, prior_cents: revPrev, trend_pct: revPrev > 0 ? +(((rev - revPrev) / revPrev) * 100).toFixed(1) : null } : null,
         customers: canCust ? customerCounts(ctx, vid, from, to) : null,
         churn_pct: f ? f.metrics.find((m) => m.key === 'churn_pct').value : null, operating_cost: f ? { value_cents: mv(f, 'expenses')?.[v.base_currency] ?? 0, currency: v.base_currency } : null,
         key_risk: risk ? `${risk.title} (${risk.severity})` : null, last_update: last?.m ?? null, last_action: last?.a ?? null,
-        next_action: pend ? `Decide ${pend} pending approval(s)` : next?.title ?? null,
+        next_action: pend ? `Decide ${pend} pending approval(s)` : waiting ? `Answer ${waiting} ticket(s) nobody has replied to` : next?.title ?? null,
       });
     }
     const inList = ids.length ? ids.map(() => '?').join(',') : "''";
@@ -179,7 +184,7 @@ export function buildRouter(ctx) {
   r.get('/ventures/:vid', wrap((req) => {
     const v = venture(req);
     return { ...v, unknowns: parse(v.unknowns_json, []), intake: parse(v.intake_json, null), unknowns_json: undefined, intake_json: undefined, my_role: ventureRole(ctx, req.user, v.id),
-      caps: Object.fromEntries(['finance.read', 'finance.write', 'tasks.write', 'evidence.write', 'product.write', 'sales.write', 'support.write', 'customers.read', 'customers.write', 'manage'].map((c) => [c, can(ctx, req.user, v.id, c)])) };
+      caps: Object.fromEntries(['finance.read', 'finance.write', 'tasks.write', 'evidence.write', 'product.write', 'marketing.write', 'sales.write', 'support.write', 'customers.read', 'customers.write', 'manage'].map((c) => [c, can(ctx, req.user, v.id, c)])) };
   }));
   r.patch('/ventures/:vid', wrap((req) => {
     const v = venture(req, 'manage');
@@ -247,6 +252,13 @@ export function buildRouter(ctx) {
   r.post('/ventures/:vid/releases/:rid/status', wrap((req) => { const v = venture(req, 'manage'); const b = z.object({ status: z.enum(['planned', 'building', 'released', 'rolled_back']) }).parse(req.body); return setReleaseStatus(ctx, req.actor, v.id, req.params.rid, b.status); }));
   r.post('/ventures/:vid/releases/:rid/deployments', wrap((req) => { const v = venture(req, 'manage'); return recordDeployment(ctx, req.actor, v.id, req.params.rid, req.body); }));
 
+  // ---------- marketing ----------
+  r.get('/ventures/:vid/marketing', wrap((req) => marketingOverview(ctx, venture(req, 'customers.read').id)));
+  r.post('/ventures/:vid/campaigns', wrap((req) => { const v = venture(req, 'marketing.write'); return createCampaign(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/campaigns/:cid/status', wrap((req) => { const v = venture(req, 'marketing.write'); const b = z.object({ status: z.enum(['planned', 'running', 'paused', 'finished']), ends_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.body); return setCampaignStatus(ctx, req.actor, v.id, req.params.cid, b.status, b.ends_on); }));
+  r.post('/ventures/:vid/campaigns/:cid/results', wrap((req) => { const v = venture(req, 'marketing.write'); return addResult(ctx, req.actor, v.id, req.params.cid, req.body); }));
+  r.post('/ventures/:vid/contacts/:cid/campaign', wrap((req) => { const v = venture(req, 'marketing.write'); const b = z.object({ campaign_id: z.string().nullable().optional() }).parse(req.body); return attributeContact(ctx, req.actor, v.id, req.params.cid, b.campaign_id ?? null); }));
+
   // ---------- sales pipeline ----------
   r.get('/ventures/:vid/pipeline', wrap((req) => pipeline(ctx, venture(req, 'customers.read').id)));
   r.post('/ventures/:vid/contacts', wrap((req) => { const v = venture(req, 'sales.write'); return addContact(ctx, req.actor, v.id, req.body); }));
@@ -302,6 +314,31 @@ export function buildRouter(ctx) {
   r.patch('/ventures/:vid/workflows/:wid', wrap((req) => { const v = venture(req, 'manage'); return updateWorkflow(ctx, req.actor, v.id, req.params.wid, req.body); }));
   r.post('/ventures/:vid/workflows/:wid/runs', wrap((req) => { const v = venture(req, 'tasks.write'); return startRun(ctx, req.actor, v.id, req.params.wid, { note: req.body?.note ?? null }); }));
   r.get('/ventures/:vid/workflows/runs/:rid', wrap((req) => { const v = venture(req); const run_ = get(ctx.db, 'SELECT * FROM workflow_runs WHERE id=? AND venture_id=?', req.params.rid, v.id); if (!run_) throw notFound('Run not found'); return runView(ctx, run_); }));
+
+  // ---------- notifications ----------
+  // Notifications are venture-scoped alerts. Read state is per user, so one person reading does not clear it for another.
+  r.get('/notifications', wrap((req) => {
+    const ids = vis(req);
+    const where = isFounder(req.user) ? '1=1' : ids.length ? `venture_id IN (${ids.map(() => '?').join(',')})` : '0=1';
+    const args = isFounder(req.user) ? [] : ids;
+    const rows = all(ctx.db, `SELECT n.*, v.name venture_name, (r.user_id IS NOT NULL) is_read FROM notifications n
+      LEFT JOIN ventures v ON v.id=n.venture_id
+      LEFT JOIN notification_reads r ON r.notification_id=n.id AND r.user_id=?
+      WHERE ${where} ORDER BY n.created_at DESC LIMIT 60`, req.user.id, ...args);
+    return { notifications: rows.map((n) => ({ ...n, is_read: !!n.is_read })), unread: rows.filter((n) => !n.is_read).length,
+      note: 'Written when a task fails or an approval is requested. Nothing is sent anywhere; this is the only place they appear.' };
+  }));
+  r.post('/notifications/read', wrap((req) => {
+    const b = z.object({ ids: z.array(z.string()).max(200).optional() }).parse(req.body ?? {});
+    const ids = vis(req);
+    const scope = isFounder(req.user) ? '1=1' : ids.length ? `venture_id IN (${ids.map(() => '?').join(',')})` : '0=1';
+    const args = isFounder(req.user) ? [] : ids;
+    const targets = b.ids?.length
+      ? all(ctx.db, `SELECT id FROM notifications WHERE id IN (${b.ids.map(() => '?').join(',')}) AND ${scope}`, ...b.ids, ...args)
+      : all(ctx.db, `SELECT id FROM notifications WHERE ${scope}`, ...args);
+    for (const t of targets) run(ctx.db, 'INSERT OR IGNORE INTO notification_reads (notification_id,user_id,read_at) VALUES (?,?,?)', t.id, req.user.id, ctx.iso());
+    return { marked: targets.length };
+  }));
 
   // ---------- autonomy policies ----------
   r.get('/policies', wrap((req) => { requireFounder(req.user); return listPolicies(ctx, { agentId: req.query.agent_id ? String(req.query.agent_id) : null }); }));

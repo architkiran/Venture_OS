@@ -7,6 +7,7 @@ import { createTask, ApprovalContext } from './tasks.js';
 import { BriefSchema, adapterFor, JOB_STATUSES } from './aicompany.js';
 import { addRequirement, createRoadmapItem, releaseFromAiCompany, RequirementInput, RoadmapInput } from './product.js';
 import { noteDeal } from './sales.js';
+import { createCampaign, CHANNELS } from './marketing.js';
 import { draftReply } from './support.js';
 
 export class ToolUnavailable extends Error { retryable = false; }
@@ -121,6 +122,12 @@ export const TOOLS = {
     impact: 'draft', scope: 'venture', input: z.object({ ticket_id: z.string().min(1), body: z.string().min(2).max(8000) }),
     describe: () => 'Draft a reply to a support ticket',
     run(ctx, { task, actor }, i) { return draftReply(ctx, actor, task.venture_id, i.ticket_id, { body: i.body }); },
+  }),
+  'marketing.draft_campaign': tool({
+    impact: 'draft', scope: 'venture',
+    input: z.object({ name: z.string().min(3).max(140), objective: z.string().max(1000).default(''), channel: z.enum(CHANNELS), currency: z.string().regex(/^[A-Z]{3}$/), budget_cents: z.number().int().min(0).default(0) }),
+    describe: (i) => `Draft campaign "${i.name}" on ${i.channel}`,
+    run(ctx, { task, actor }, i) { return { ...createCampaign(ctx, actor, task.venture_id, i, 'planned'), note: 'Created as planned. Nothing is published and no money is spent until a person starts it.' }; },
   }),
   'outreach.send_email': tool({
     impact: 'external', scope: 'venture', reversible: false, input: z.object({ to: z.array(z.string().email()).min(1).max(50), subject: z.string().min(1), body: z.string().min(1) }),

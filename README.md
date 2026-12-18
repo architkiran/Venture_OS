@@ -21,8 +21,10 @@ This is the first narrow release (MVP) from the master prompt. It is a working a
 - Sales pipeline: contacts with a recorded basis for contacting them, deals through five stages, win rate and lost reasons. A won deal never writes revenue.
 - Support: tickets with a message thread, a status lifecycle, and measured first-response and resolution medians. Agent replies stay drafts until a person says they sent them.
 - Operations workflows: a named checklist whose steps become real, ordered tasks when it runs. A step is owned by an agent with a tool it already holds, or by a person. A weekly or monthly workflow can start itself on the tick, but only when you turn that on, and only while the server is up.
+- Marketing: campaigns with a budget, a channel and recorded results. Spend is the marketing expenses you tag to the campaign in Finance, never the untagged rest. Attribution is only the campaign someone wrote on a contact, so cost per contact and cost per won deal are computed from records or reported as unavailable with the reason.
+- Alerts: a panel listing every approval requested and every task that failed, with read state kept per person.
 - Objectives and key results, experiments (a result needs a measured value), risks, documents.
-- Portfolio Intelligence: eight fixed questions answered from stored data, each saying what is missing.
+- Portfolio Intelligence: eight fixed questions answered from stored data, each saying what is missing. The attention ranking counts unanswered tickets, deals closing soon and stuck workflow runs alongside approvals, failed tasks and risks, and shows every term of the score.
 - AI Company adapter with a local mock and a generic HTTP adapter. See `docs/AI_COMPANY_INTEGRATION.md`.
 - Light and dark themes, responsive layout, global search, quick command (Ctrl+K).
 
@@ -31,7 +33,8 @@ This is the first narrow release (MVP) from the master prompt. It is a working a
 These are labelled "planned" in the UI or return a clear "unavailable" error.
 
 - Sending or receiving any message. There is no inbox and no email delivery. `outreach.send_email` is gated by approval and then fails with "No email was sent." Tickets are typed in by hand or created by an agent.
-- Marketing campaigns, product analytics, payment and accounting connectors.
+- Product analytics. There is no connected product emitting events, so an analytics section would be a shell.
+- Payment and accounting connectors.
 - A language model planner. Built-in tools are deterministic and cost nothing, so model cost reads zero. The usage and budget plumbing exists and is enforced when something records usage.
 - File storage, notification delivery, backups, encryption at rest, export controls.
 - Free-form questions in Portfolio Intelligence.

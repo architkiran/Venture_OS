@@ -42,6 +42,8 @@ export async function commandCentre(params) {
         { title: 'Customers', num: true, render: (v) => v.customers ? `${v.customers.active} (+${v.customers.added_in_period})` : 'No access' },
         { title: 'Churn', num: true, render: (v) => v.churn_pct == null ? h('span', { class: 'muted' }, 'n/a') : v.churn_pct + '%' },
         { title: 'Op. cost', num: true, render: (v) => v.operating_cost ? money(v.operating_cost.value_cents, v.operating_cost.currency) : 'No access' },
+        { title: 'Pipeline', num: true, render: (v) => !v.pipeline ? h('span', { class: 'muted' }, 'No access') : !v.pipeline.open_deals ? h('span', { class: 'muted' }, '\u2014') : h('span', { title: v.pipeline.note }, `${money(v.pipeline.value_cents, v.pipeline.currency)} (${v.pipeline.open_deals})`) },
+        { title: 'Unanswered', num: true, render: (v) => !v.support ? h('span', { class: 'muted' }, 'No access') : v.support.awaiting_first_reply ? h('span', { class: 'warn-text', title: 'Tickets nobody has replied to' }, String(v.support.awaiting_first_reply)) : h('span', { class: 'muted' }, '\u2014') },
         { title: 'Key risk', render: (v) => v.key_risk ?? h('span', { class: 'muted' }, 'None registered') },
         { title: 'Last update', render: (v) => ago(v.last_update) },
         { title: 'Next action', render: (v) => v.next_action ?? h('span', { class: 'muted' }, 'None') },

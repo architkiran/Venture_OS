@@ -1,13 +1,13 @@
 import { h, kpi, table, badge, money, moneyMap, ago, label, modal, field, toast, lineChart } from '../ui.js';
 import { get, post, patch } from '../api.js';
 
-const TABS = [['overview', 'Overview'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['sales', 'Sales pipeline'], ['support', 'Support'], ['operations', 'Operations'], ['customers', 'Customers'], ['finance', 'Finance'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
-const PLANNED = [['marketing', 'Marketing'], ['analytics', 'Analytics']];
+const TABS = [['overview', 'Overview'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['marketing', 'Marketing'], ['sales', 'Sales pipeline'], ['support', 'Support'], ['operations', 'Operations'], ['customers', 'Customers'], ['finance', 'Finance'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
+const PLANNED = [['analytics', 'Product analytics']];
 
 export async function workspace({ id, tab }, state) {
   const v = await get(`/ventures/${id}`);
   const body = h('div', null);
-  const view = { overview, strategy, research, product, sales, support, operations, customers, finance, tasks, agents, documents, reports, activity, settings }[tab];
+  const view = { overview, strategy, research, product, marketing, sales, support, operations, customers, finance, tasks, agents, documents, reports, activity, settings }[tab];
   if (view) body.append(await view(v, state));
   else if (PLANNED.some(([k]) => k === tab)) body.append(h('div', { class: 'card' }, h('h2', null, PLANNED.find(([k]) => k === tab)[1]), h('p', { class: 'muted' }, 'Planned. This section has no backend yet, so it is not shown as working. Related work can already be tracked in Tasks and Documents.')));
   else body.append(h('div', { class: 'empty' }, 'Unknown section'));
@@ -193,6 +193,82 @@ function submitBrief(v, pm) {
 }
 
 const DEAL_STAGES = [['new', 'New'], ['qualified', 'Qualified'], ['evaluating', 'Evaluating'], ['proposal', 'Proposal']];
+const CHANNEL_LABELS = [['content', 'Content'], ['search_ads', 'Search ads'], ['social_ads', 'Social ads'], ['social_organic', 'Social, organic'], ['events', 'Events'], ['partnerships', 'Partnerships'], ['direct_outreach', 'Direct outreach'], ['other', 'Other']];
+const METRIC_LABELS = [['reach', 'Reach'], ['clicks', 'Clicks'], ['signups', 'Signups'], ['replies', 'Replies'], ['meetings', 'Meetings'], ['other', 'Other']];
+const nextCampaign = (s) => ({ planned: ['running', 'finished'], running: ['paused', 'finished'], paused: ['running', 'finished'], finished: [] })[s] ?? [];
+
+async function marketing(v) {
+  if (!v.caps['customers.read']) return h('div', { class: 'card muted' }, 'Your role does not include marketing.');
+  const [m, pipe] = await Promise.all([get(`/ventures/${v.id}/marketing`), get(`/ventures/${v.id}/pipeline`).catch(() => ({ contacts: [] }))]);
+  const w = v.caps['marketing.write'];
+  const perUnit = (x) => x.value == null ? h('span', { class: 'muted', title: x.unavailable_reason }, 'Not available') : money(x.value, undefined);
+  const live = m.campaigns.filter((c) => c.status !== 'finished');
+  const totalSpend = m.campaigns.reduce((s, c) => s + c.spend_cents, 0);
+  const totalWon = m.campaigns.reduce((s, c) => s + c.attributed.won, 0);
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'banner info' }, m.notes.join(' ')),
+    h('div', { class: 'grid g4' },
+      kpi('Campaigns', String(m.campaigns.length), `${live.length} not finished`),
+      kpi('Tagged spend', money(totalSpend), 'Marketing expenses tagged to a campaign', { def: m.definitions.spend }),
+      kpi('Attributed customers', String(totalWon), 'Won deals traced to a campaign', { def: m.definitions.attribution }),
+      kpi('Unattributed contacts', String(m.unattributed_contacts), 'No campaign recorded on them', { na: m.unattributed_contacts > 0 })),
+
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Campaigns'), w ? h('button', { class: 'btn small primary', onclick: () => newCampaign(v) }, 'New campaign') : null),
+      m.campaigns.length ? h('div', { class: 'stack' }, m.campaigns.map((c) => h('details', { class: 'tile', open: c.status === 'running' },
+        h('summary', null, h('strong', null, c.name), ' ', badge(c.status === 'running' ? 'ok' : c.status === 'finished' ? 'muted' : c.status === 'paused' ? 'warn' : '', label(c.status)), ' ',
+          h('span', { class: 'muted small' }, `${label(c.channel)} · ${money(c.spend_cents, c.currency)} of ${money(c.budget_cents, c.currency)}${c.over_budget ? ' · over budget' : ''}`)),
+        h('div', { class: 'stack', style: 'margin-top:10px' },
+          c.objective ? h('p', { class: 'small' }, c.objective) : null,
+          c.spend_note ? h('div', { class: 'banner warn' }, c.spend_note) : null,
+          h('div', { class: 'grid g4' },
+            kpi('Spend', money(c.spend_cents, c.currency), c.budget_used_pct == null ? 'No budget set' : `${c.budget_used_pct}% of budget`, { na: c.over_budget }),
+            kpi('Contacts', String(c.attributed.contacts), `${c.attributed.deals} deal(s), ${c.attributed.won} won`),
+            kpi('Cost per contact', perUnit(c.cost_per_contact), c.cost_per_contact.unavailable_reason ?? 'Tagged spend over attributed contacts', { na: c.cost_per_contact.value == null }),
+            kpi('Cost per won deal', perUnit(c.cost_per_won_deal), c.cost_per_won_deal.unavailable_reason ?? 'Tagged spend over won deals', { na: c.cost_per_won_deal.value == null })),
+          c.totals_by_metric.length ? h('p', { class: 'small' }, 'Recorded: ', c.totals_by_metric.map((x) => `${label(x.metric)} ${x.value}`).join(', ')) : null,
+          table([{ title: 'Measured', key: 'measured_on' }, { title: 'Metric', render: (r) => label(r.metric) }, { title: 'Value', num: true, render: (r) => String(r.value) }, { title: 'Where it came from', key: 'source_note' }],
+            c.results, { empty: 'No results recorded. Nothing is read from an analytics platform.' }),
+          w ? h('div', { class: 'row' },
+            h('button', { class: 'btn small', onclick: () => newResult(v, c) }, 'Record a result'),
+            ...nextCampaign(c.status).map((st) => h('button', { class: 'btn small', onclick: () => moveCampaign(v, c, st) }, st === 'running' ? 'Start' : label(st)))) : null))))
+        : h('div', { class: 'empty' }, 'No campaigns yet.')),
+
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Where contacts came from')),
+      h('p', { class: 'muted small' }, m.definitions.attribution),
+      table([{ title: 'Contact', key: 'name' }, { title: 'Company', render: (x) => x.company ?? '' }, { title: 'Source', render: (x) => label(x.source) },
+        { title: 'Campaign', render: (x) => {
+          const cur = m.campaigns.find((c) => c.id === x.campaign_id);
+          if (!w) return cur ? cur.name : h('span', { class: 'muted' }, 'None recorded');
+          return h('select', { 'aria-label': `Campaign for ${x.name}`, onchange: async (e) => { await post(`/ventures/${v.id}/contacts/${x.id}/campaign`, { campaign_id: e.target.value || null }); rerender(); } },
+            [h('option', { value: '' }, 'None recorded'), ...m.campaigns.map((c) => h('option', { value: c.id, selected: c.id === x.campaign_id }, c.name))]);
+        } }], pipe.contacts, { empty: 'No contacts yet. Add them in the Sales pipeline.' })));
+}
+function newCampaign(v) {
+  const n = h('input'), o = h('textarea', { placeholder: 'What this is for' });
+  const ch = h('select', null, CHANNEL_LABELS.map(([k, l]) => h('option', { value: k }, l)));
+  const bud = h('input', { type: 'number', min: 0, step: '0.01', value: '0' }), cur = h('input', { value: v.base_currency, maxlength: 3 });
+  const from = h('input', { type: 'date' }), to = h('input', { type: 'date' });
+  modal('New campaign', h('div', null,
+    h('p', { class: 'muted small' }, 'Spend is counted from marketing expenses you tag to this campaign in Finance. Nothing is pulled from an ad platform.'),
+    field('Name', n), field('Objective', o), field('Channel', ch), field('Budget', bud), field('Currency', cur), field('Starts', from), field('Ends', to)),
+    [{ label: 'Create', run: async () => { await post(`/ventures/${v.id}/campaigns`, { name: n.value, objective: o.value, channel: ch.value, currency: cur.value.toUpperCase(), budget_cents: Math.round(Number(bud.value || 0) * 100), starts_on: from.value || undefined, ends_on: to.value || undefined }); rerender(); } }]);
+}
+function newResult(v, c) {
+  const met = h('select', null, METRIC_LABELS.map(([k, l]) => h('option', { value: k }, l)));
+  const val = h('input', { type: 'number', min: 0, step: 'any' });
+  const on = h('input', { type: 'date', value: new Date().toISOString().slice(0, 10) });
+  const src = h('input', { placeholder: 'Counted from the sign-up sheet' });
+  modal(`Record a result for ${c.name}`, h('div', null, field('Metric', met), field('Value', val), field('Measured on', on), field('Where it came from', src, 'Required. A figure with no source is not a measurement.')),
+    [{ label: 'Record', run: async () => { await post(`/ventures/${v.id}/campaigns/${c.id}/results`, { metric: met.value, value: Number(val.value), measured_on: on.value, source_note: src.value }); rerender(); } }]);
+}
+function moveCampaign(v, c, status) {
+  if (status !== 'finished') return post(`/ventures/${v.id}/campaigns/${c.id}/status`, { status }).then(rerender);
+  const on = h('input', { type: 'date', value: c.ends_on ?? new Date().toISOString().slice(0, 10) });
+  modal(`Finish ${c.name}`, h('div', null, h('p', { class: 'muted small' }, 'A finished campaign needs the date it ended, so its spend and results have a period.'), field('Ended on', on)),
+    [{ label: 'Finish', run: async () => { await post(`/ventures/${v.id}/campaigns/${c.id}/status`, { status: 'finished', ends_on: on.value }); rerender(); } }]);
+}
+
 async function sales(v) {
   if (!v.caps['customers.read']) return h('div', { class: 'card muted' }, 'Your role does not include the sales pipeline.');
   const p = await get(`/ventures/${v.id}/pipeline`);
@@ -373,11 +449,17 @@ async function finance(v) {
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Revenue records')), table([{ title: 'Date', key: 'occurred_on' }, { title: 'Kind', key: 'kind' }, { title: 'Amount', num: true, render: (r) => money(r.amount_cents, r.currency) }, { title: 'Basis', render: (r) => badge(r.basis === 'actual' ? 'ok' : 'warn', r.basis) }, { title: 'Source', render: (r) => r.source + (r.is_demo ? ' (demo)' : '') }, { title: 'Description', key: 'description' }], recs.revenue.slice(0, 30), { empty: 'No revenue recorded.' })),
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Expense records')), table([{ title: 'Date', key: 'occurred_on' }, { title: 'Category', key: 'category' }, { title: 'Amount', num: true, render: (r) => money(r.amount_cents, r.currency) }, { title: 'Basis', render: (r) => badge(r.basis === 'actual' ? 'ok' : 'warn', r.basis) }, { title: 'Source', render: (r) => r.source + (r.is_demo ? ' (demo)' : '') }], recs.expenses.slice(0, 30), { empty: 'No expenses recorded.' })));
 }
-function addRecord(v, kind) {
+async function addRecord(v, kind) {
   const cats = ['hosting', 'ai_models', 'marketing', 'software', 'contractors', 'payment_fees', 'other'];
   const k = h('select', null, (kind === 'revenue' ? ['one_time', 'recurring', 'refund', 'fee'] : cats).map((x) => h('option', { value: x }, label(x)))), amt = h('input', { type: 'number', step: '0.01', min: '0' }), cur = h('input', { value: v.base_currency, maxlength: 3 }), d = h('input', { type: 'date' }), desc = h('input'), basis = h('select', null, ['actual', 'estimated', 'forecast'].map((x) => h('option', { value: x }, x)));
-  modal(`Add ${kind}`, h('div', null, field(kind === 'revenue' ? 'Kind' : 'Category', k), field('Amount (major units, e.g. 120.50)', amt), field('Currency', cur), field('Date', d), field('Basis', basis, 'Only actual records feed headline metrics.'), field('Description', desc)),
-    [{ label: 'Save', run: async () => { const body = { amount_cents: Math.round(Number(amt.value) * 100), currency: cur.value.toUpperCase(), occurred_on: d.value, description: desc.value || undefined, basis: basis.value, [kind === 'revenue' ? 'kind' : 'category']: k.value }; await post(`/ventures/${v.id}/finance/${kind === 'revenue' ? 'revenue' : 'expenses'}`, body); rerender(); } }]);
+  const campaigns = kind === 'revenue' ? [] : (await get(`/ventures/${v.id}/marketing`).catch(() => ({ campaigns: [] }))).campaigns;
+  const camp = h('select', null, [h('option', { value: '' }, 'Not tagged to a campaign'), ...campaigns.map((c) => h('option', { value: c.id }, c.name))]);
+  const campField = field('Campaign', camp, 'Only a marketing expense can be tagged. Tagged spend is what the Marketing tab counts.');
+  campField.style.display = 'none';
+  const sync = () => { campField.style.display = kind !== 'revenue' && k.value === 'marketing' ? '' : 'none'; };
+  k.onchange = sync; sync();
+  modal(`Add ${kind}`, h('div', null, field(kind === 'revenue' ? 'Kind' : 'Category', k), field('Amount (major units, e.g. 120.50)', amt), field('Currency', cur), field('Date', d), field('Basis', basis, 'Only actual records feed headline metrics.'), field('Description', desc), campField),
+    [{ label: 'Save', run: async () => { const body = { amount_cents: Math.round(Number(amt.value) * 100), currency: cur.value.toUpperCase(), occurred_on: d.value, description: desc.value || undefined, basis: basis.value, [kind === 'revenue' ? 'kind' : 'category']: k.value }; if (kind !== 'revenue' && k.value === 'marketing' && camp.value) body.campaign_id = camp.value; await post(`/ventures/${v.id}/finance/${kind === 'revenue' ? 'revenue' : 'expenses'}`, body); rerender(); } }]);
 }
 function importCsv(v) {
   const kind = h('select', null, [['revenue', 'Revenue'], ['expense', 'Expenses']].map(([a, b]) => h('option', { value: a }, b))), ta = h('textarea', { style: 'min-height:160px;font-family:var(--mono)', placeholder: 'kind,amount,currency,date,description\none_time,120.00,USD,2026-12-01,Invoice 1042' });

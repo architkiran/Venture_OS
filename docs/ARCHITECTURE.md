@@ -20,6 +20,7 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `runtime.js` | Tick loop, blockers, timeouts, retries, crash recovery |
 | `tools.js` | Typed tool registry (the only things agents can do) |
 | `product.js` | Products, requirements, roadmap, releases, deployments |
+| `marketing.js` | Campaigns, recorded results, attribution arithmetic |
 | `sales.js` | Contacts, deals, pipeline arithmetic |
 | `support.js` | Tickets, messages, agent drafts, response times |
 | `finance.js` | Records, CSV import, FX, metric definitions |
@@ -68,12 +69,12 @@ Venture-owned tables carry `venture_id`. Portfolio scope uses a NULL venture on 
 - Identity: `users`, `sessions`, `venture_members`
 - Portfolio: `ventures` (stage, status, intake answers, unknowns, budgets, demo flag), `objectives`, `key_results`, `experiments`, `evidence`, `risks`, `documents`, `reports`
 - Product: `products`, `requirements` (optional `evidence_id`), `roadmap_items`, `roadmap_requirements`, `releases`, `deployments`
-- Go to market: `contacts` (with `consent_basis`), `deals`, `deal_events`, `tickets`, `ticket_messages` (`is_draft`, `sent_by_hand_at`)
+- Go to market: `campaigns`, `campaign_results`, `contacts` (with `consent_basis` and `campaign_id`), `deals`, `deal_events`, `tickets`, `ticket_messages` (`is_draft`, `sent_by_hand_at`)
 - Agents and work: `agents`, `tasks`, `task_dependencies`, `task_logs`, `tool_calls`, `model_usage`, `approvals`, `ai_company_jobs`
 - Business: `customers`, `subscriptions`, `revenue_records`, `expense_records`, `fx_rates`
 - Autonomy: `policies`, `policy_uses`
 - Operations: `workflows`, `workflow_steps`, `workflow_runs`, `workflow_run_steps`
-- Platform: `audit_events`, `integrations`, `notifications`
+- Platform: `audit_events`, `integrations`, `notifications`, `notification_reads`
 
 Not yet modelled from the master prompt: Campaign, Incident, KnowledgeSource, and Permission and Role as rows (roles are fixed in code).
 
@@ -95,6 +96,9 @@ These rules are what make the records mean something. Each has a test.
 - A workflow step names an agent of its own venture, and a tool that agent already holds, or it names a person.
 - A workflow run creates ordinary tasks, so a step needing approval stops at the inbox like anything else. A run has no stored status; it is read from its tasks, so there is one source of truth.
 - A workflow starts itself only when the founder turned that on. A missed occurrence runs once at the next start and is not backfilled, and a second run never starts while one is open.
+- Campaign spend is only the marketing expenses tagged to that campaign. Untagged marketing expense belongs to Finance and is never swept into a campaign, and only a marketing expense can be tagged at all.
+- A contact counts for a campaign only when someone recorded it there. Contacts with none are reported as unattributed rather than shared out.
+- A campaign result needs a source note, because a figure with no source is not a measurement. Cost per contact and cost per won deal are null with a reason rather than zero.
 - A task whose dependency can never complete is cancelled, with or without a tool. A failure records whether it was retryable, so a non-retryable failure counts as dead at once rather than leaving dependents queued forever.
 
 ## Security model
