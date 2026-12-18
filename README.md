@@ -45,12 +45,12 @@ Requires Node 22.13 or newer. No build step. SQLite is built into Node.
 ```sh
 npm install
 npm run seed     # optional: three clearly marked [Demo] ventures
-npm start        # http://127.0.0.1:3000
+npm start        # http://127.0.0.1:4600
 ```
 
 On first start the founder token is printed once. Only its hash is stored. To choose your own, set `VENTURE_OS_FOUNDER_TOKEN` before the first start. Sign in at `/` with the token. The seed also prints a token for a demo collaborator who can only see one venture with a marketing role.
 
-Environment variables: `PORT`, `HOST` (default 127.0.0.1), `VENTURE_OS_DB` (default `venture-os.db`), `VENTURE_OS_FOUNDER_TOKEN`, `VENTURE_OS_FOUNDER_EMAIL`, `NODE_ENV=production` (adds the Secure cookie flag; put it behind HTTPS).
+Environment variables: `PORT` (default 4600, chosen to stay out of the way of whatever else you run on 3000; if it is taken the server says so and tells you what to run instead), `HOST` (default 127.0.0.1), `VENTURE_OS_DB` (default `venture-os.db`), `VENTURE_OS_FOUNDER_TOKEN`, `VENTURE_OS_FOUNDER_EMAIL`, `NODE_ENV=production` (adds the Secure cookie flag; put it behind HTTPS).
 
 ```sh
 npm test         # 25 behaviour tests against the real HTTP API

@@ -33,12 +33,27 @@ export function createApp(ctx) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { ctx, founderToken } = bootstrap({ path: process.env.VENTURE_OS_DB || 'venture-os.db' });
   const app = createApp(ctx);
-  const port = Number(process.env.PORT) || 3000;
+  const port = Number(process.env.PORT) || 4600;
   const host = process.env.HOST || '127.0.0.1';
-  app.listen(port, host, () => {
+  const dbPath = process.env.VENTURE_OS_DB || 'venture-os.db';
+  const showToken = founderToken && !process.env.VENTURE_OS_FOUNDER_TOKEN;
+  // The listening line is printed from the 'listening' event, not from a listen() callback.
+  // A listen() callback is invoked even when the bind then fails, which would announce a server that is not there.
+  const server = app.listen(port, host);
+  server.on('listening', () => {
     console.log(`Venture OS listening on http://${host}:${port}`);
-    if (founderToken && !process.env.VENTURE_OS_FOUNDER_TOKEN) console.log(`\nFounder login token (shown once, not stored in plain text):\n  ${founderToken}\n`);
+    if (showToken) console.log(`\nFounder login token (shown once, not stored in plain text):\n  ${founderToken}\n`);
   });
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') console.error(`Port ${port} on ${host} is already in use by another program.\n\nStart Venture OS on a free port:   PORT=${port + 1} npm start\nTo see what is holding this one:  lsof -i :${port}`);
+    else if (e.code === 'EACCES') console.error(`Not allowed to listen on port ${port}. Ports below 1024 need elevated rights. Try a higher one:  PORT=4600 npm start`);
+    else console.error(`Could not start Venture OS: ${e.message}`);
+    // The database was created before the port was claimed, so the token exists whether or not we started.
+    // Printing it here is the only way it is not lost, because it is never shown again.
+    if (showToken) console.error(`\nThis attempt created the database at ${dbPath}, and this is the only copy of its founder login token:\n  ${founderToken}\nKeep it somewhere safe. It is not shown again, even on a successful start.`);
+    process.exit(1);
+  });
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 2000).unref(); });
   let busy = false;
   setInterval(async () => { if (busy) return; busy = true; try { await tick(ctx); } catch (e) { console.error('[tick]', e); } finally { busy = false; } }, 2000).unref();
 }
