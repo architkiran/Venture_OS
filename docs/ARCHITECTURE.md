@@ -8,7 +8,7 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 
 | Module | Owns |
 | --- | --- |
-| `db.js` | Schema, re-entrant transactions, JSON helpers |
+| `db.js` | Schema, additive migration, re-entrant transactions, JSON helpers |
 | `context.js` | Context object (db, clock, env), typed HTTP errors |
 | `auth.js` | Users, sessions, token hashing, role and capability checks |
 | `audit.js` | Hash-chained audit log, redaction, verification |
@@ -80,6 +80,18 @@ Venture-owned tables carry `venture_id`. Portfolio scope uses a NULL venture on 
 - Platform: `audit_events`, `integrations`, `notifications`, `notification_reads`
 
 Not yet modelled from the master prompt: Campaign, Incident, KnowledgeSource, and Permission and Role as rows (roles are fixed in code).
+
+## Schema changes
+
+`CREATE TABLE IF NOT EXISTS` skips a table that already exists, so a column added to the schema later would
+never reach a database made before it. On open, the wanted shape is derived from the schema itself in a
+scratch in-memory database and the real one is brought up to it with `ALTER TABLE ADD COLUMN`. Only additive
+changes apply: a new table, a new index, a new column. There is no hand-written migration list to forget.
+
+Two limits are stated rather than hidden. A `CHECK` constraint declared on a column is not carried onto a
+column added this way, so validation for those lives in Zod at the boundary as it does everywhere else. A
+column that is `NOT NULL` with no default cannot be added by SQLite at all, so the open fails with a message
+naming the column and telling you to export, start fresh and import, rather than breaking on a later query.
 
 ## Invariants the model enforces
 

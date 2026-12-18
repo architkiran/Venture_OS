@@ -315,9 +315,44 @@ CREATE TABLE IF NOT EXISTS notification_reads (
 );
 `;
 
+/**
+ * CREATE TABLE IF NOT EXISTS skips a table that already exists, so a column added to SCHEMA later never
+ * reaches a database made before it. Rather than keep a hand-written migration list that someone will
+ * forget to update, the wanted shape is derived from SCHEMA itself in a scratch database and the real
+ * one is brought up to it. Only additive changes are applied: a new table, a new index, a new column.
+ */
+export function migrate(db) {
+  const reference = new DatabaseSync(':memory:');
+  reference.exec(SCHEMA);
+  const tables = (d) => d.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).all().map((r) => r.name);
+  const columns = (d, t) => d.prepare(`PRAGMA table_info(${t})`).all();
+  const existing = new Set(tables(db));
+  const added = [];
+  const refused = [];
+  for (const table of tables(reference)) {
+    if (!existing.has(table)) continue; // SCHEMA already created it above
+    const have = new Set(columns(db, table).map((c) => c.name));
+    for (const c of columns(reference, table)) {
+      if (have.has(c.name)) continue;
+      // SQLite cannot add a NOT NULL column without a default, and will not add a UNIQUE or PRIMARY KEY one.
+      if (c.notnull && c.dflt_value === null) { refused.push(`${table}.${c.name} is NOT NULL with no default`); continue; }
+      const parts = [c.name, c.type || 'TEXT'];
+      if (c.notnull) parts.push('NOT NULL');
+      if (c.dflt_value !== null) parts.push(`DEFAULT ${c.dflt_value}`);
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${parts.join(' ')}`);
+      added.push(`${table}.${c.name}`);
+    }
+  }
+  reference.close();
+  if (refused.length) throw new Error(`This database cannot be brought up to date automatically: ${refused.join('; ')}. Export your data, start a new database, and import it.`);
+  return added;
+}
+
 export function openDb(path = ':memory:') {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  const added = migrate(db);
+  if (added.length && path !== ':memory:') console.log(`Database brought up to date: added ${added.join(', ')}.`);
   return db;
 }
 

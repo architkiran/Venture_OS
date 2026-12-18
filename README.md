@@ -40,6 +40,7 @@ These are labelled "planned" in the UI or return a clear "unavailable" error.
 - Payment and accounting connectors.
 - A language model planner. Built-in tools are deterministic and cost nothing, so model cost reads zero. The usage and budget plumbing exists and is enforced when something records usage.
 - File storage, notification delivery outside the app, automatic off-box backups, encryption at rest.
+- A Growth Director portfolio agent, which the spec lists and the marketing data would now support.
 - Free-form questions in Portfolio Intelligence.
 
 Agents do not run in the background on their own. A 2 second tick inside the server runs queued tool tasks and starts any workflow you set to start itself, while the server is up.
