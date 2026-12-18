@@ -1,9 +1,9 @@
 import { h, table, badge, ago, modal, field, toast, money } from '../ui.js';
-import { get, post, put } from '../api.js';
+import { get, post, put, del } from '../api.js';
 
 export async function settingsPage(params, state) {
   if (state.me.role !== 'founder') return h('div', { class: 'page' }, h('div', { class: 'card muted' }, 'Settings are founder-only.'));
-  const [ints, costs, users, fx, verify] = await Promise.all([get('/integrations'), get('/costs'), get('/users'), get('/fx'), get('/audit/verify')]);
+  const [ints, costs, users, fx, verify, demo] = await Promise.all([get('/integrations'), get('/costs'), get('/users'), get('/fx'), get('/audit/verify'), get('/admin/demo-data')]);
   const reload = () => { location.hash = '#/settings?t=' + Date.now(); };
   const ai = ints.find((i) => i.kind === 'ai_company');
   return h('div', { class: 'page stack' },
@@ -12,11 +12,39 @@ export async function settingsPage(params, state) {
       table([{ title: 'Integration', key: 'label' }, { title: 'Status', render: (i) => badge(i.configurable ? (i.mode === 'disconnected' ? 'idle' : 'ok') : '', i.status) }, { title: '', render: (i) => i.configurable ? h('button', { class: 'btn small', onclick: () => configureAi(ai, reload) }, 'Configure') : h('span', { class: 'muted small' }, 'Not available yet') }], ints)),
     h('div', { class: 'grid g2' },
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Model cost')), costs.note ? h('p', { class: 'muted' }, costs.note) : table([{ title: 'Agent', key: 'k' }, { title: 'Calls', key: 'calls', num: true }, { title: 'Cost', num: true, render: (r) => money(r.cost_cents) }], costs.by_agent), h('p', { class: 'small muted' }, 'Budgets and hard limits are enforced per agent and per venture in the runtime (set on agents and ventures).')),
-      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Audit chain')), h('p', null, verify.ok ? badge('ok', 'Intact') : badge('bad', `Broken at event ${verify.broken_at_seq}`)), h('p', { class: 'small muted' }, 'Every event stores a hash of the one before it. Edits to history are detectable, not impossible. Export and off-box backups are planned.'), h('a', { class: 'btn', href: '#/activity' }, 'Open activity log'))),
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Audit chain')), h('p', null, verify.ok ? badge('ok', 'Intact') : badge('bad', `Broken at event ${verify.broken_at_seq}`)), h('p', { class: 'small muted' }, 'Every event stores a hash of the one before it. Edits to history are detectable, not impossible. Automatic off-box backups are still planned; export below is the manual equivalent.'), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/activity' }, 'Open activity log'), h('button', { class: 'btn', onclick: () => downloadExport() }, 'Export everything')))),
     h('div', { class: 'grid g2' },
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Users'), h('button', { class: 'btn small', onclick: () => addUser(reload) }, 'Add collaborator')), table([{ title: 'Name', key: 'name' }, { title: 'Email', key: 'email' }, { title: 'Role', key: 'role' }], users), h('p', { class: 'small muted' }, 'Grant venture access from the venture Settings tab or the API (POST /api/ventures/:id/members).')),
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Demo data')),
+        demo.present
+          ? h('div', { class: 'stack' },
+            h('p', null, `${demo.demo_ventures.length} demo venture(s) and ${demo.total_rows} row(s) across ${demo.tables.length} table(s).`),
+            h('p', { class: 'small muted' }, demo.note),
+            h('p', { class: 'small muted' }, demo.keeps),
+            h('details', null, h('summary', { class: 'small' }, 'What would be removed'),
+              table([{ title: 'Table', key: 'table' }, { title: 'Rows', key: 'rows', num: true }], demo.tables)),
+            h('button', { class: 'btn danger', onclick: () => removeDemo(demo, reload) }, 'Remove all demo data'))
+          : h('p', { class: 'muted' }, 'None. Everything here is yours.')),
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Exchange rates'), h('button', { class: 'btn small', onclick: () => addFx(reload) }, 'Set rate')), table([{ title: 'Pair', render: (r) => `${r.from_currency} to ${r.to_currency}` }, { title: 'Rate', key: 'rate', num: true }, { title: 'As of', key: 'as_of' }, { title: 'Source', key: 'source' }], fx, { empty: 'No rates. Multi-currency totals stay separate until you add one.' }))));
 }
+async function downloadExport() {
+  const data = await get('/export');
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `venture-os-export-${data.generated_at.slice(0, 10)}.json` });
+  document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
+  toast(data.audit_chain.verified ? 'Exported. The audit chain verified.' : 'Exported, but the audit chain did NOT verify.', !data.audit_chain.verified);
+}
+
+function removeDemo(demo, reload) {
+  const names = demo.demo_ventures.map((v) => v.name).join(', ');
+  modal('Remove all demo data', h('div', null,
+    h('p', null, `This deletes ${names} and every record belonging to them, ${demo.total_rows} row(s) in all.`),
+    h('p', { class: 'small muted' }, demo.note),
+    h('p', { class: 'small muted' }, demo.keeps),
+    h('p', { class: 'small' }, 'It cannot be undone.')),
+    [{ label: 'Remove it', run: async () => { const r = await del('/admin/demo-data'); toast(`Removed ${r.total_rows} row(s)`); reload(); } }]);
+}
+
 function configureAi(ai, reload) {
   const mode = h('select', null, [['disconnected', 'Disconnected'], ['mock', 'Local mock (simulated, builds nothing)'], ['http', 'HTTP adapter']].map(([k, l]) => h('option', { value: k, selected: ai.mode === k }, l)));
   const url = h('input', { value: ai.config.base_url ?? '', placeholder: 'https://ai-company.example.com' }), ref = h('input', { value: ai.credential_ref ?? '', placeholder: 'AI_COMPANY_TOKEN' });

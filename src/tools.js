@@ -7,6 +7,7 @@ import { createTask, ApprovalContext } from './tasks.js';
 import { BriefSchema, adapterFor, JOB_STATUSES } from './aicompany.js';
 import { addRequirement, createRoadmapItem, releaseFromAiCompany, RequirementInput, RoadmapInput } from './product.js';
 import { noteDeal } from './sales.js';
+import { runChecks } from './checks.js';
 import { createCampaign, CHANNELS } from './marketing.js';
 import { draftReply } from './support.js';
 
@@ -128,6 +129,14 @@ export const TOOLS = {
     input: z.object({ name: z.string().min(3).max(140), objective: z.string().max(1000).default(''), channel: z.enum(CHANNELS), currency: z.string().regex(/^[A-Z]{3}$/), budget_cents: z.number().int().min(0).default(0) }),
     describe: (i) => `Draft campaign "${i.name}" on ${i.channel}`,
     run(ctx, { task, actor }, i) { return { ...createCampaign(ctx, actor, task.venture_id, i, 'planned'), note: 'Created as planned. Nothing is published and no money is spent until a person starts it.' }; },
+  }),
+  'checks.run': tool({
+    impact: 'read', scope: 'venture', input: z.object({}),
+    describe: () => 'Check the venture records for contradictions',
+    run(ctx, { task }) {
+      const r = runChecks(ctx, [task.venture_id], { includePortfolio: false });
+      return { ...r, results: r.results.filter((x) => !x.passed), passed_checks: r.results.filter((x) => x.passed).map((x) => x.key) };
+    },
   }),
   'outreach.send_email': tool({
     impact: 'external', scope: 'venture', reversible: false, input: z.object({ to: z.array(z.string().email()).min(1).max(50), subject: z.string().min(1), body: z.string().min(1) }),

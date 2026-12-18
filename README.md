@@ -23,6 +23,9 @@ This is the first narrow release (MVP) from the master prompt. It is a working a
 - Operations workflows: a named checklist whose steps become real, ordered tasks when it runs. A step is owned by an agent with a tool it already holds, or by a person. A weekly or monthly workflow can start itself on the tick, but only when you turn that on, and only while the server is up.
 - Marketing: campaigns with a budget, a channel and recorded results. Spend is the marketing expenses you tag to the campaign in Finance, never the untagged rest. Attribution is only the campaign someone wrote on a contact, so cost per contact and cost per won deal are computed from records or reported as unavailable with the reason.
 - Alerts: a panel listing every approval requested and every task that failed, with read state kept per person.
+- Data checks: fifteen reconciliation checks that look for contradictions and stale states across every record, such as money in a currency with no exchange rate, a customer who churned before they started, an active subscription with no payment in 45 days, a must-have requirement citing no evidence, or an agent at level 3 with no policy in force. Each one says what it means and what to do, changes nothing, and reports itself as passed when it finds nothing, so silence always means it ran.
+- Export: a JSON copy of everything you can see, including the venture history and whether the audit chain verified at the time, plus CSV for revenue and expenses. No password hash, session token or credential value is included.
+- Demo data removal: one founder action that deletes every demo venture and row, counted per table beforehand, leaving your own records untouched. The audit log keeps its record of the demo data, because removing entries would break the hash chain.
 - Objectives and key results, experiments (a result needs a measured value), risks, documents.
 - Portfolio Intelligence: eight fixed questions answered from stored data, each saying what is missing. The attention ranking counts unanswered tickets, deals closing soon and stuck workflow runs alongside approvals, failed tasks and risks, and shows every term of the score.
 - AI Company adapter with a local mock and a generic HTTP adapter. See `docs/AI_COMPANY_INTEGRATION.md`.
@@ -36,7 +39,7 @@ These are labelled "planned" in the UI or return a clear "unavailable" error.
 - Product analytics. There is no connected product emitting events, so an analytics section would be a shell.
 - Payment and accounting connectors.
 - A language model planner. Built-in tools are deterministic and cost nothing, so model cost reads zero. The usage and budget plumbing exists and is enforced when something records usage.
-- File storage, notification delivery, backups, encryption at rest, export controls.
+- File storage, notification delivery outside the app, automatic off-box backups, encryption at rest.
 - Free-form questions in Portfolio Intelligence.
 
 Agents do not run in the background on their own. A 2 second tick inside the server runs queued tool tasks and starts any workflow you set to start itself, while the server is up.

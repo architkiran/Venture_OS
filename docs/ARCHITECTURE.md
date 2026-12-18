@@ -26,6 +26,9 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `finance.js` | Records, CSV import, FX, metric definitions |
 | `reports.js` | Weekly review and portfolio briefing |
 | `intelligence.js` | Fixed portfolio questions |
+| `checks.js` | Reconciliation checks over stored records |
+| `export.js` | JSON and CSV export, with CSV formula defusing |
+| `demo.js` | Counting and removing demo data |
 | `aicompany.js` | Brief schema and the mock and HTTP adapters |
 | `ventures.js` | Venture, intake and agent lifecycle |
 | `routes.js`, `server.js` | HTTP surface, static files, headers |
@@ -99,6 +102,11 @@ These rules are what make the records mean something. Each has a test.
 - Campaign spend is only the marketing expenses tagged to that campaign. Untagged marketing expense belongs to Finance and is never swept into a campaign, and only a marketing expense can be tagged at all.
 - A contact counts for a campaign only when someone recorded it there. Contacts with none are reported as unattributed rather than shared out.
 - A campaign result needs a source note, because a figure with no source is not a measurement. Cost per contact and cost per won deal are null with a reason rather than zero.
+- A churn date cannot be before the customer started, or in the future. The matching check stays as a net for rows that arrived another way.
+- A check changes nothing and reports itself as passed when it finds nothing, so a quiet report is evidence that it ran.
+- Removing demo data deletes only rows belonging to a demo venture or flagged as demo, and never touches the audit log, because deleting an entry would break the hash chain for every entry after it.
+- An export carries no password hash, session token or credential value, and records whether the audit chain verified at the moment it was taken.
+- A CSV cell beginning with `=`, `+`, `-` or `@` is prefixed with an apostrophe, so a spreadsheet treats it as text rather than a formula.
 - A task whose dependency can never complete is cancelled, with or without a tool. A failure records whether it was retryable, so a non-retryable failure counts as dead at once rather than leaving dependents queued forever.
 
 ## Security model
@@ -109,6 +117,7 @@ These rules are what make the records mean something. Each has a test.
 - Secrets: integrations store only the name of an environment variable. The audit log redacts keys that look like secrets. Static files are served with a restrictive CSP.
 - Untrusted input: agent tool inputs are validated by Zod schemas. Web pages, documents and messages are never concatenated into instructions, because no language model reads them yet. When one is added, it must go through the same typed tools.
 - Known limits: the audit chain detects edits but an attacker with database write access can rebuild it. SQLite is not encrypted at rest. There is no CSRF token beyond SameSite and Origin checks. There is no HTTPS termination. Treat this as a local or single-tenant deployment behind a TLS proxy.
+- Export is the manual substitute for backups. It records whether the chain verified when it was taken, so two exports can be compared to see whether history was rewritten between them.
 
 ## Metrics
 

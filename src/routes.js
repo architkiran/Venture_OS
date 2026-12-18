@@ -2,7 +2,7 @@ import express from 'express';
 import { ZodError, z } from 'zod';
 import { all, get, run, id, parse, json } from './db.js';
 import { audit, listAudit, verifyChain } from './audit.js';
-import { HttpError, bad, forbidden, notFound, userActor } from './context.js';
+import { HttpError, bad, conflict, forbidden, notFound, userActor } from './context.js';
 import { authenticate, login, logout, requireCap, requireFounder, can, isFounder, visibleVentureIds, ventureRole, createUser, addMember, VENTURE_ROLES } from './auth.js';
 import { createVenture, intakeVenture, updateVenture, createAgent, updateAgent, agentView } from './ventures.js';
 import { createTask, cancelTask, retryTask, reassignTask, completeManualTask, taskView, getTask } from './tasks.js';
@@ -12,6 +12,9 @@ import { tick } from './runtime.js';
 import { addRevenue, addExpense, importCsv, summarize, customerCounts, setFxRate, monthlyEquivalent, convert } from './finance.js';
 import { generateWeekly, generatePortfolioBriefing, reportView, addDays, dayOf } from './reports.js';
 import { answer, QUESTIONS } from './intelligence.js';
+import { runChecks } from './checks.js';
+import { demoDataSummary, removeDemoData } from './demo.js';
+import { buildExport, financeCsv } from './export.js';
 import { marketingOverview, createCampaign, setCampaignStatus, addResult, attributeContact, CHANNELS, METRICS } from './marketing.js';
 import { pipeline, addContact, createDeal, moveDeal, noteDeal, closeDeal, STAGES as DEAL_STAGES, CONSENT_BASES } from './sales.js';
 import { supportOverview, createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
@@ -222,7 +225,19 @@ export function buildRouter(ctx) {
     (v, b, req) => { const rid = id(); run(ctx.db, 'INSERT INTO risks (id,venture_id,title,category,severity,needs_professional_review,notes,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)', rid, v.id, b.title, b.category, b.severity, b.needs_professional_review ? 1 : 0, b.notes ?? null, req.user.id, ctx.iso()); audit(ctx, { actor: req.actor, venture_id: v.id, action: 'risk.registered', entity_type: 'risk', entity_id: rid }); return { id: rid }; });
   create('customers', 'customers.write', z.object({ name: z.string().min(1), email: z.string().email().optional(), status: z.enum(['lead', 'active', 'churned']).default('active'), started_at: z.string().optional(), source_experiment_id: z.string().optional() }),
     (v, b, req) => { if (b.source_experiment_id && !get(ctx.db, 'SELECT 1 x FROM experiments WHERE id=? AND venture_id=?', b.source_experiment_id, v.id)) throw bad('Unknown experiment for this venture'); const cid = id(); run(ctx.db, 'INSERT INTO customers (id,venture_id,name,email,status,source_experiment_id,started_at,created_at) VALUES (?,?,?,?,?,?,?,?)', cid, v.id, b.name, b.email ?? null, b.status, b.source_experiment_id ?? null, b.started_at ?? dayOf(ctx.iso()), ctx.iso()); audit(ctx, { actor: req.actor, venture_id: v.id, action: 'customer.added', entity_type: 'customer', entity_id: cid }); return { id: cid }; });
-  r.post('/ventures/:vid/customers/:cid/churn', wrap((req) => { const v = venture(req, 'customers.write'); const c = get(ctx.db, 'SELECT * FROM customers WHERE id=? AND venture_id=?', req.params.cid, v.id); if (!c) throw notFound('Customer not found'); run(ctx.db, `UPDATE customers SET status='churned', churned_at=? WHERE id=?`, req.body?.date ?? dayOf(ctx.iso()), c.id); audit(ctx, { actor: req.actor, venture_id: v.id, action: 'customer.churned', entity_type: 'customer', entity_id: c.id }); return { ok: true }; }));
+  r.post('/ventures/:vid/customers/:cid/churn', wrap((req) => {
+    const v = venture(req, 'customers.write');
+    const c = get(ctx.db, 'SELECT * FROM customers WHERE id=? AND venture_id=?', req.params.cid, v.id);
+    if (!c) throw notFound('Customer not found');
+    if (c.status === 'churned') throw conflict('That customer is already recorded as churned');
+    const today = dayOf(ctx.iso());
+    const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(today).parse(req.body?.date ?? today);
+    if (date > today) throw bad('A churn date cannot be in the future');
+    if (c.started_at && date < c.started_at) throw bad(`That customer started on ${c.started_at}, so they cannot have churned on ${date}`);
+    run(ctx.db, `UPDATE customers SET status='churned', churned_at=? WHERE id=?`, date, c.id);
+    audit(ctx, { actor: req.actor, venture_id: v.id, action: 'customer.churned', entity_type: 'customer', entity_id: c.id, detail: { churned_at: date } });
+    return { ok: true, churned_at: date };
+  }));
   create('experiments', 'tasks.write', z.object({ hypothesis: z.string().min(5), target_segment: z.string().optional(), intervention: z.string().min(3), budget_cents: z.number().int().nonnegative().default(0), duration_days: z.number().int().positive().optional(), success_metric: z.string().min(3) }),
     (v, b, req) => { const eid = id(); run(ctx.db, 'INSERT INTO experiments (id,venture_id,hypothesis,target_segment,intervention,budget_cents,duration_days,success_metric,created_at) VALUES (?,?,?,?,?,?,?,?,?)', eid, v.id, b.hypothesis, b.target_segment ?? null, b.intervention, b.budget_cents, b.duration_days ?? null, b.success_metric, ctx.iso()); audit(ctx, { actor: req.actor, venture_id: v.id, action: 'experiment.created', entity_type: 'experiment', entity_id: eid }); return { id: eid }; });
   r.post('/ventures/:vid/experiments/:eid/conclude', wrap((req) => {
@@ -314,6 +329,28 @@ export function buildRouter(ctx) {
   r.patch('/ventures/:vid/workflows/:wid', wrap((req) => { const v = venture(req, 'manage'); return updateWorkflow(ctx, req.actor, v.id, req.params.wid, req.body); }));
   r.post('/ventures/:vid/workflows/:wid/runs', wrap((req) => { const v = venture(req, 'tasks.write'); return startRun(ctx, req.actor, v.id, req.params.wid, { note: req.body?.note ?? null }); }));
   r.get('/ventures/:vid/workflows/runs/:rid', wrap((req) => { const v = venture(req); const run_ = get(ctx.db, 'SELECT * FROM workflow_runs WHERE id=? AND venture_id=?', req.params.rid, v.id); if (!run_) throw notFound('Run not found'); return runView(ctx, run_); }));
+
+  // ---------- export ----------
+  r.get('/export', wrap((req) => buildExport(ctx, req.actor, vis(req), { founder: isFounder(req.user) })));
+  r.get('/ventures/:vid/export', wrap((req) => buildExport(ctx, req.actor, [venture(req).id], { founder: false })));
+  r.get('/ventures/:vid/export/:kind.csv', (req, res, next) => {
+    try {
+      const v = venture(req, 'finance.read');
+      const kind = req.params.kind === 'revenue' ? 'revenue' : req.params.kind === 'expenses' ? 'expenses' : null;
+      if (!kind) throw notFound('Unknown export');
+      res.setHeader('content-type', 'text/csv; charset=utf-8');
+      res.setHeader('content-disposition', `attachment; filename="${kind}-${v.id}.csv"`);
+      res.send(financeCsv(ctx, v.id, kind));
+    } catch (e) { next(e); }
+  });
+
+  // ---------- demo data ----------
+  r.get('/admin/demo-data', wrap((req) => { requireFounder(req.user); return demoDataSummary(ctx); }));
+  r.delete('/admin/demo-data', wrap((req) => { requireFounder(req.user); return removeDemoData(ctx, req.actor); }));
+
+  // ---------- data checks ----------
+  r.get('/checks', wrap((req) => runChecks(ctx, vis(req), { includePortfolio: isFounder(req.user) })));
+  r.get('/ventures/:vid/checks', wrap((req) => runChecks(ctx, [venture(req).id], { includePortfolio: false })));
 
   // ---------- notifications ----------
   // Notifications are venture-scoped alerts. Read state is per user, so one person reading does not clear it for another.

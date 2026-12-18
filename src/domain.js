@@ -42,7 +42,7 @@ export const MAX_CHILDREN_PER_TASK = 5;
 
 export const PORTFOLIO_AGENT_ROLES = {
   chief_of_staff: { name: 'Portfolio Chief of Staff', objective: 'Monitor all ventures, prepare founder briefings, recommend where attention should go.', tools: ['portfolio.briefing', 'task.create', 'document.draft', 'risk.register'], level: 1 },
-  portfolio_analyst: { name: 'Portfolio Analyst', objective: 'Aggregate verified venture metrics and flag anomalies and missing data.', tools: ['venture.read_summary', 'finance.summarize', 'report.weekly_generate'], level: 2 },
+  portfolio_analyst: { name: 'Portfolio Analyst', objective: 'Aggregate verified venture metrics and flag anomalies and missing data.', tools: ['venture.read_summary', 'finance.summarize', 'checks.run', 'report.weekly_generate'], level: 2 },
   finance_controller: { name: 'Finance Controller', objective: 'Consolidate revenue and expenses; separate actual from estimated.', tools: ['finance.summarize', 'risk.register'], level: 0 },
   risk_analyst: { name: 'Risk and Compliance Analyst', objective: 'Maintain the risk register and escalate legal or regulatory uncertainty for qualified human review.', tools: ['risk.register', 'document.draft'], level: 1 },
 };
@@ -54,7 +54,7 @@ export const VENTURE_AGENT_ROLES = {
   marketing: { name: 'Marketing Agent', objective: 'Draft positioning and campaigns. Publishing needs approval.', tools: ['document.draft', 'marketing.draft_campaign', 'outreach.send_email'], level: 1 },
   sales: { name: 'Sales Agent', objective: 'Maintain pipeline and draft outreach. External outreach needs approval.', tools: ['document.draft', 'outreach.send_email'], level: 1 },
   customer_success: { name: 'Customer Success Agent', objective: 'Categorise support requests and draft replies.', tools: ['document.draft', 'risk.register'], level: 1 },
-  finance: { name: 'Finance Agent', objective: 'Track venture revenue and expenses and flag discrepancies.', tools: ['finance.summarize', 'risk.register'], level: 0 },
+  finance: { name: 'Finance Agent', objective: 'Track venture revenue and expenses and flag discrepancies.', tools: ['finance.summarize', 'checks.run', 'risk.register'], level: 0 },
   operations: { name: 'Operations Agent', objective: 'Maintain recurring workflows and coordinate tasks.', tools: ['task.create', 'venture.read_summary'], level: 2 },
 };
 

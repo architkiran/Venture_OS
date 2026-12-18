@@ -173,6 +173,7 @@ export async function seedDemo(ctx) {
   }
 
   const u = createUser(ctx, { email: 'demo.marketing@local', name: 'Demo Marketer', role: 'member' });
+  run(ctx.db, 'UPDATE users SET is_demo=1 WHERE id=?', u.user.id);
   addMember(ctx, SYSTEM, ventures.trace.id, u.user.id, 'marketing');
   audit(ctx, { actor: SYSTEM, action: 'seed.demo', detail: { ventures: 3 } });
   run(ctx.db, 'INSERT OR REPLACE INTO integrations (kind, mode, config_json, updated_at) VALUES (?,?,?,?)', 'ai_company', 'mock', json({ base_url: null }), ctx.iso());

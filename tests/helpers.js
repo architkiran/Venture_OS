@@ -19,7 +19,7 @@ export async function start({ now = () => new Date('2026-12-18T12:00:00Z') } = {
     await f('POST', `/ventures/${ventureId}/members`, { email, role });
     return as(u.data.token);
   }
-  return { ctx, f, anon, as, member, close: () => server.close() };
+  return { ctx, f, anon, as, member, base, founderToken, close: () => server.close() };
 }
 
 export const TODAY = '2026-12-18';
