@@ -3,6 +3,7 @@ import { audit } from './audit.js';
 import { agentActor, SYSTEM } from './context.js';
 import { transition, getTask, taskLog, notify } from './tasks.js';
 import { startDueWorkflows } from './workflows.js';
+import { writeBackup, backupStatus, applyRetention } from './ops.js';
 
 const monthStart = (ctx) => ctx.iso().slice(0, 7) + '-01T00:00:00.000Z';
 
@@ -74,10 +75,30 @@ export function cancelDeadDependents(ctx) {
   return dead.length;
 }
 
+/**
+ * A backup and a retention sweep, at most once per interval. Set VENTURE_OS_BACKUP_HOURS to 0 to turn
+ * backups off. Both only happen while the server is running; nothing catches up a missed window.
+ */
+export function runHousekeeping(ctx) {
+  const hours = ctx.env.VENTURE_OS_BACKUP_HOURS === undefined ? 24 : Number(ctx.env.VENTURE_OS_BACKUP_HOURS);
+  if (!hours || Number.isNaN(hours)) return null;
+  const since = backupStatus(ctx).hours_since_last;
+  if (since !== null && since < hours) return null;
+  try {
+    const backup = writeBackup(ctx, SYSTEM);
+    const retention = applyRetention(ctx, SYSTEM);
+    return { backup: { path: backup.path, size_bytes: backup.size_bytes }, retention };
+  } catch (e) {
+    audit(ctx, { actor: SYSTEM, action: 'backup.failed', entity_type: 'backup', entity_id: null, detail: { error: e.message } });
+    return { error: e.message };
+  }
+}
+
 /** Run up to `max` runnable tasks. Safe to call repeatedly; tasks are claimed by status transition. */
 export async function tick(ctx, { max = 5 } = {}) {
   const startedWorkflows = startDueWorkflows(ctx);
   cancelDeadDependents(ctx);
+  const housekeeping = runHousekeeping(ctx);
   const queued = all(ctx.db, `SELECT * FROM tasks WHERE status='queued' AND tool_name IS NOT NULL ORDER BY priority, created_at LIMIT 100`);
   const results = [];
   const skipped = [];
@@ -90,7 +111,7 @@ export async function tick(ctx, { max = 5 } = {}) {
     if (reason) { skipped.push({ task_id: t.id, reason }); continue; }
     results.push({ task_id: t.id, outcome: await execute(ctx, t) });
   }
-  return { ran: results, skipped, started_workflows: startedWorkflows };
+  return { ran: results, skipped, started_workflows: startedWorkflows, housekeeping };
 }
 
 /** After a crash, tasks stuck in running beyond their timeout are failed and re-queued within retry limits. */

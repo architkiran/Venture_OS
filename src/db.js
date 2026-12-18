@@ -142,7 +142,7 @@ CREATE TABLE IF NOT EXISTS evidence (
   id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), claim TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('primary','secondary','vendor_claim','assumption','hypothesis')),
   source_url TEXT, source_note TEXT, observed_on TEXT, confidence TEXT NOT NULL CHECK (confidence IN ('low','medium','high')),
-  created_by TEXT NOT NULL, created_at TEXT NOT NULL
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, source_id TEXT
 );
 CREATE TABLE IF NOT EXISTS risks (
   id TEXT PRIMARY KEY, venture_id TEXT REFERENCES ventures(id), title TEXT NOT NULL, category TEXT NOT NULL,
@@ -302,6 +302,43 @@ CREATE TABLE IF NOT EXISTS campaign_results (
   metric TEXT NOT NULL CHECK (metric IN ('reach','clicks','signups','replies','meetings','other')),
   value REAL NOT NULL CHECK (value >= 0), source_note TEXT NOT NULL,
   created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS incidents (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '', severity TEXT NOT NULL CHECK (severity IN ('sev1','sev2','sev3','sev4')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','mitigated','resolved')),
+  detected_at TEXT NOT NULL, mitigated_at TEXT, resolved_at TEXT,
+  customer_impact TEXT, root_cause TEXT, suspected_release_id TEXT REFERENCES releases(id),
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_incidents ON incidents(venture_id, status);
+CREATE TABLE IF NOT EXISTS incident_updates (
+  id TEXT PRIMARY KEY, incident_id TEXT NOT NULL REFERENCES incidents(id), venture_id TEXT NOT NULL REFERENCES ventures(id),
+  at TEXT NOT NULL, note TEXT NOT NULL, status_at_time TEXT NOT NULL, author_type TEXT NOT NULL, author_id TEXT
+);
+CREATE TABLE IF NOT EXISTS knowledge_sources (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), title TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('interview','survey','report','dataset','article','vendor_doc','regulation','internal','other')),
+  url TEXT, publisher TEXT, published_on TEXT, accessed_on TEXT,
+  credibility TEXT NOT NULL DEFAULT 'unknown' CHECK (credibility IN ('high','medium','low','unknown')),
+  paywalled INTEGER NOT NULL DEFAULT 0, notes TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS files (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), document_id TEXT REFERENCES documents(id),
+  filename TEXT NOT NULL, content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+  sha256 TEXT NOT NULL, note TEXT, uploaded_by TEXT NOT NULL, created_at TEXT NOT NULL,
+  deleted_at TEXT, delete_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_files ON files(venture_id, created_at);
+
+CREATE TABLE IF NOT EXISTS retention_policies (
+  kind TEXT PRIMARY KEY, keep_days INTEGER, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS backups (
+  id TEXT PRIMARY KEY, path TEXT NOT NULL, size_bytes INTEGER NOT NULL, ventures INTEGER NOT NULL,
+  chain_verified INTEGER NOT NULL, created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS notifications (

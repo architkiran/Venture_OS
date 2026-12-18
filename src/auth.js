@@ -14,6 +14,7 @@ const CAPS = {
   'finance.read': ['venture_admin', 'finance_viewer'],
   'finance.write': ['venture_admin'],
   'tasks.write': ['venture_admin', 'product', 'marketing', 'sales', 'support'],
+  'documents.write': ['venture_admin', 'product', 'marketing', 'sales', 'support'],
   'evidence.write': ['venture_admin', 'product', 'marketing', 'sales'],
   'product.write': ['venture_admin', 'product'],
   'marketing.write': ['venture_admin', 'marketing'],

@@ -1,0 +1,19 @@
+services:
+  venture-os:
+    build: .
+    restart: unless-stopped
+    # Bound to localhost. Put a TLS terminator in front of it before exposing it to a network.
+    ports: ["127.0.0.1:4600:4600"]
+    volumes: ["venture-os-data:/data"]
+    environment:
+      # Set this once, keep it secret, and the founder token stops being a one-time print.
+      VENTURE_OS_FOUNDER_TOKEN: ${VENTURE_OS_FOUNDER_TOKEN:?set this in a .env file next to compose.yaml}
+      VENTURE_OS_FOUNDER_EMAIL: ${VENTURE_OS_FOUNDER_EMAIL:-founder@local}
+      # The name of the environment variable holding your AI Company token, and the value itself.
+      AI_COMPANY_TOKEN: ${AI_COMPANY_TOKEN:-}
+      VENTURE_OS_BACKUP_HOURS: ${VENTURE_OS_BACKUP_HOURS:-24}
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp"]
+volumes:
+  venture-os-data:

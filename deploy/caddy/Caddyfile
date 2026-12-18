@@ -1,0 +1,8 @@
+# Caddy gets a certificate and renews it on its own, which is the shortest route to TLS.
+# Replace the hostname and run: caddy run --config Caddyfile
+venture-os.example.com {
+	encode zstd gzip
+	# Venture OS sets its own CSP, HSTS is the one header worth adding at the edge.
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	reverse_proxy 127.0.0.1:4600
+}

@@ -13,8 +13,13 @@ import { addRevenue, addExpense, importCsv, summarize, customerCounts, setFxRate
 import { generateWeekly, generatePortfolioBriefing, reportView, addDays, dayOf } from './reports.js';
 import { answer, QUESTIONS } from './intelligence.js';
 import { runChecks } from './checks.js';
+import { growthReview } from './growth.js';
+import { incidentsOverview, openIncident, addIncidentUpdate, setIncidentStatus, SEVERITIES } from './incidents.js';
+import { knowledgeOverview, addSource, citeSource } from './knowledge.js';
 import { demoDataSummary, removeDemoData } from './demo.js';
 import { buildExport, financeCsv } from './export.js';
+import { storeFile, readFile, deleteFile, listFiles, maxBytes } from './files.js';
+import { newCsrfToken, csrfMatches, setRetention, retentionStatus, applyRetention, RetentionInput, writeBackup, backupStatus, metrics } from './ops.js';
 import { marketingOverview, createCampaign, setCampaignStatus, addResult, attributeContact, CHANNELS, METRICS } from './marketing.js';
 import { pipeline, addContact, createDeal, moveDeal, noteDeal, closeDeal, STAGES as DEAL_STAGES, CONSENT_BASES } from './sales.js';
 import { supportOverview, createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
@@ -40,13 +45,20 @@ export function buildRouter(ctx) {
     hits.push(now); logins.set(key, hits);
     const out = login(ctx, req.body?.token);
     if (!out) throw new HttpError(401, 'Invalid token');
-    res.setHeader('Set-Cookie', `vos_sid=${encodeURIComponent(out.sid)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${ctx.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
-    return { user: out.user };
+    const secure = ctx.env.NODE_ENV === 'production' ? '; Secure' : '';
+    const csrf = newCsrfToken();
+    // The session cookie is HttpOnly so script cannot read it. The CSRF cookie deliberately is not,
+    // because the page has to read it to echo it back in a header a cross-site page cannot set.
+    res.setHeader('Set-Cookie', [
+      `vos_sid=${encodeURIComponent(out.sid)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secure}`,
+      `vos_csrf=${csrf}; SameSite=Strict; Path=/; Max-Age=43200${secure}`,
+    ]);
+    return { user: out.user, csrf_token: csrf };
   }));
   r.post('/auth/logout', wrap((req, res) => {
     const sid = parseCookies(req.headers.cookie).vos_sid;
     if (sid) logout(ctx, sid);
-    res.setHeader('Set-Cookie', 'vos_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    res.setHeader('Set-Cookie', ['vos_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0', 'vos_csrf=; SameSite=Strict; Path=/; Max-Age=0']);
     return { ok: true };
   }));
   r.get('/health', (req, res) => {
@@ -55,8 +67,14 @@ export function buildRouter(ctx) {
 
   r.use((req, res, next) => {
     const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null;
-    const user = authenticate(ctx, { sid: parseCookies(req.headers.cookie).vos_sid, bearer });
+    const cookies = parseCookies(req.headers.cookie);
+    const user = authenticate(ctx, { sid: cookies.vos_sid, bearer });
     if (!user) return next(new HttpError(401, 'Authentication required'));
+    // A bearer token is exempt: a cross-site page cannot set an Authorization header without consent.
+    // A cookie-authenticated write must echo the CSRF token, which only this origin can read.
+    if (!bearer && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !csrfMatches(cookies.vos_csrf, req.get('x-csrf-token'))) {
+      return next(new HttpError(403, 'Missing or invalid CSRF token. Sign in again if this keeps happening.'));
+    }
     req.user = user;
     req.actor = userActor(user);
     next();
@@ -330,6 +348,14 @@ export function buildRouter(ctx) {
   r.post('/ventures/:vid/workflows/:wid/runs', wrap((req) => { const v = venture(req, 'tasks.write'); return startRun(ctx, req.actor, v.id, req.params.wid, { note: req.body?.note ?? null }); }));
   r.get('/ventures/:vid/workflows/runs/:rid', wrap((req) => { const v = venture(req); const run_ = get(ctx.db, 'SELECT * FROM workflow_runs WHERE id=? AND venture_id=?', req.params.rid, v.id); if (!run_) throw notFound('Run not found'); return runView(ctx, run_); }));
 
+  // ---------- operations ----------
+  r.get('/ops/metrics', wrap((req) => { requireFounder(req.user); return metrics(ctx); }));
+  r.get('/ops/retention', wrap((req) => { requireFounder(req.user); return retentionStatus(ctx); }));
+  r.put('/ops/retention', wrap((req) => { requireFounder(req.user); return setRetention(ctx, req.actor, RetentionInput.parse(req.body)); }));
+  r.post('/ops/retention/apply', wrap((req) => { requireFounder(req.user); return applyRetention(ctx, req.actor); }));
+  r.get('/ops/backups', wrap((req) => { requireFounder(req.user); return backupStatus(ctx); }));
+  r.post('/ops/backups', wrap((req) => { requireFounder(req.user); return writeBackup(ctx, req.actor); }));
+
   // ---------- export ----------
   r.get('/export', wrap((req) => buildExport(ctx, req.actor, vis(req), { founder: isFounder(req.user) })));
   r.get('/ventures/:vid/export', wrap((req) => buildExport(ctx, req.actor, [venture(req).id], { founder: false })));
@@ -347,6 +373,42 @@ export function buildRouter(ctx) {
   // ---------- demo data ----------
   r.get('/admin/demo-data', wrap((req) => { requireFounder(req.user); return demoDataSummary(ctx); }));
   r.delete('/admin/demo-data', wrap((req) => { requireFounder(req.user); return removeDemoData(ctx, req.actor); }));
+
+  // ---------- files ----------
+  r.get('/ventures/:vid/files', wrap((req) => listFiles(ctx, venture(req).id)));
+  r.post('/ventures/:vid/files', express.raw({ type: () => true, limit: maxBytes(ctx) }), wrap((req) => {
+    const v = venture(req, 'documents.write');
+    return storeFile(ctx, req.actor, v.id, {
+      bytes: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
+      filename: req.get('x-filename'), content_type: req.get('content-type'),
+      document_id: req.get('x-document-id') || null, note: req.get('x-note') || null,
+    });
+  }));
+  r.get('/ventures/:vid/files/:fid/content', (req, res, next) => {
+    try {
+      const v = venture(req);
+      const f = readFile(ctx, v.id, req.params.fid);
+      res.setHeader('content-type', f.content_type);
+      res.setHeader('x-content-type-options', 'nosniff');
+      res.setHeader('content-disposition', `${f.disposition}; filename="${f.filename.replaceAll('"', '')}"`);
+      if (!f.integrity_ok) res.setHeader('x-integrity', 'checksum-mismatch');
+      res.send(f.bytes);
+    } catch (e) { next(e); }
+  });
+  r.delete('/ventures/:vid/files/:fid', wrap((req) => { const v = venture(req, 'documents.write'); return deleteFile(ctx, req.actor, v.id, req.params.fid, req.body?.reason ?? null); }));
+
+  // ---------- incidents ----------
+  r.get('/ventures/:vid/incidents', wrap((req) => incidentsOverview(ctx, venture(req).id)));
+  r.post('/ventures/:vid/incidents', wrap((req) => { const v = venture(req, 'product.write'); return openIncident(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/incidents/:iid/updates', wrap((req) => { const v = venture(req, 'product.write'); return addIncidentUpdate(ctx, req.actor, v.id, req.params.iid, String(req.body?.note ?? '')); }));
+  r.post('/ventures/:vid/incidents/:iid/status', wrap((req) => { const v = venture(req, 'product.write'); const b = z.object({ status: z.enum(['open', 'mitigated', 'resolved']), root_cause: z.string().max(4000).optional(), note: z.string().max(1000).optional() }).parse(req.body); return setIncidentStatus(ctx, req.actor, v.id, req.params.iid, b); }));
+
+  // ---------- knowledge sources ----------
+  r.get('/ventures/:vid/knowledge', wrap((req) => knowledgeOverview(ctx, venture(req).id)));
+  r.post('/ventures/:vid/knowledge', wrap((req) => { const v = venture(req, 'evidence.write'); return addSource(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/evidence/:eid/source', wrap((req) => { const v = venture(req, 'evidence.write'); const b = z.object({ source_id: z.string().nullable().optional() }).parse(req.body); return citeSource(ctx, req.actor, v.id, req.params.eid, b.source_id ?? null); }));
+
+  r.get('/portfolio/growth', wrap((req) => growthReview(ctx, vis(req), { days: Number(req.query.days ?? 90) })));
 
   // ---------- data checks ----------
   r.get('/checks', wrap((req) => runChecks(ctx, vis(req), { includePortfolio: isFounder(req.user) })));

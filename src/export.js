@@ -11,6 +11,7 @@ const VENTURE_TABLES = [
   'objectives', 'key_results', 'experiments', 'evidence', 'risks', 'documents', 'reports',
   'agents', 'policies', 'policy_uses', 'tasks', 'task_logs', 'task_dependencies', 'tool_calls', 'model_usage',
   'approvals', 'ai_company_jobs', 'workflows', 'workflow_steps', 'workflow_runs', 'notifications',
+  'incidents', 'incident_updates', 'knowledge_sources', 'files',
 ];
 
 const JOINED = {
@@ -63,7 +64,7 @@ export function buildExport(ctx, actor, ventureIds, { founder = false } = {}) {
       audit_events: all(ctx.db, 'SELECT * FROM audit_events WHERE venture_id IS NULL ORDER BY seq'),
     } : null,
     audit_chain: { verified: chain.ok, broken_at_seq: chain.ok ? null : chain.broken_at_seq },
-    excluded: ['user token hashes', 'session tokens', 'credential values (only the environment variable name is stored, and that name is included)'],
+    excluded: ['file contents (metadata and checksums only; copy the files folder separately)', 'user token hashes', 'session tokens', 'credential values (only the environment variable name is stored, and that name is included)'],
     note: chain.ok
       ? 'The audit chain verified at export time. Each event carries the hash of the one before it, so this copy can be checked against a later one.'
       : 'The audit chain did NOT verify at export time. Treat this copy as unverified.',

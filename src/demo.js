@@ -4,6 +4,7 @@ import { conflict } from './context.js';
 
 // Child tables before their parents, because foreign keys are on.
 const TABLES = [
+  ['files', `venture_id IN (:v)`],
   ['notification_reads', `notification_id IN (SELECT id FROM notifications WHERE venture_id IN (:v))`],
   ['notifications', `venture_id IN (:v)`],
   ['policy_uses', `policy_id IN (SELECT id FROM policies WHERE venture_id IN (:v))`],

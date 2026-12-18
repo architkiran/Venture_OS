@@ -1,0 +1,39 @@
+[Unit]
+Description=Venture OS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=venture-os
+Group=venture-os
+WorkingDirectory=/opt/venture-os
+# systemd needs an absolute path. Run `command -v node` and put the real one here;
+# it is /usr/local/bin/node on many systems and under ~/.nvm if you installed Node that way.
+ExecStart=/usr/bin/node --no-warnings src/server.js
+Restart=on-failure
+RestartSec=5
+
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4600
+Environment=VENTURE_OS_DB=/var/lib/venture-os/venture-os.db
+Environment=VENTURE_OS_FILES=/var/lib/venture-os/files
+Environment=VENTURE_OS_BACKUPS=/var/lib/venture-os/backups
+# Keep the founder token out of this file. Put it in an environment file readable only by root.
+EnvironmentFile=-/etc/venture-os.env
+
+# The service needs its own data directory and nothing else.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/venture-os
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryDenyWriteExecute=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

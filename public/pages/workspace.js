@@ -1,5 +1,5 @@
 import { h, kpi, table, badge, money, moneyMap, ago, label, modal, field, toast, lineChart } from '../ui.js';
-import { get, post, patch } from '../api.js';
+import { get, post, patch, del } from '../api.js';
 
 const TABS = [['overview', 'Overview'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['marketing', 'Marketing'], ['sales', 'Sales pipeline'], ['support', 'Support'], ['operations', 'Operations'], ['customers', 'Customers'], ['finance', 'Finance'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
 const PLANNED = [['analytics', 'Product analytics']];
@@ -68,21 +68,56 @@ function conclude(v, e) {
 }
 
 async function research(v) {
-  const ev = await get(`/ventures/${v.id}/evidence`);
-  return h('div', { class: 'card' }, h('header', null, h('h2', null, 'Evidence'), v.caps['evidence.write'] ? h('button', { class: 'btn small', onclick: () => addEvidence(v) }, 'Add evidence') : null),
-    h('p', { class: 'muted small' }, 'Primary evidence comes from real customers. Vendor claims cannot be high confidence. Assumptions and hypotheses are labelled as such.'),
-    table([{ title: 'Claim', key: 'claim' }, { title: 'Type', render: (e) => badge(e.kind === 'primary' ? 'ok' : e.kind === 'assumption' || e.kind === 'hypothesis' ? 'warn' : '', label(e.kind)) }, { title: 'Confidence', key: 'confidence' }, { title: 'Source', render: (e) => e.source_url ? h('a', { href: e.source_url, target: '_blank', rel: 'noopener noreferrer' }, 'Link') : e.source_note ?? h('span', { class: 'muted' }, 'None') }, { title: 'Observed', render: (e) => e.observed_on ?? '' }], ev, { empty: 'No evidence recorded.' }));
+  const [ev, k] = await Promise.all([get(`/ventures/${v.id}/evidence`), get(`/ventures/${v.id}/knowledge`)]);
+  const w = v.caps['evidence.write'];
+  const src = (id) => k.sources.find((s) => s.id === id);
+  return h('div', { class: 'stack' },
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Evidence'), w ? h('button', { class: 'btn small', onclick: () => addEvidence(v) }, 'Add evidence') : null),
+      h('p', { class: 'muted small' }, 'Primary evidence comes from real customers. Vendor claims cannot be high confidence. Assumptions and hypotheses are labelled as such.'),
+      table([{ title: 'Claim', key: 'claim' },
+        { title: 'Type', render: (e) => badge(e.kind === 'primary' ? 'ok' : e.kind === 'assumption' || e.kind === 'hypothesis' ? 'warn' : '', label(e.kind)) },
+        { title: 'Confidence', key: 'confidence' },
+        { title: 'Source', render: (e) => {
+          if (!w) return src(e.source_id)?.title ?? e.source_note ?? h('span', { class: 'muted' }, 'None recorded');
+          return h('select', { 'aria-label': 'Source', onchange: async (ev2) => { await post(`/ventures/${v.id}/evidence/${e.id}/source`, { source_id: ev2.target.value || null }); rerender(); } },
+            [h('option', { value: '' }, 'None recorded'), ...k.sources.map((s) => h('option', { value: s.id, selected: s.id === e.source_id }, `${s.title} (${s.credibility})`))]);
+        } },
+        { title: 'Observed', render: (e) => e.observed_on ?? '' }], ev, { empty: 'No evidence recorded.' })),
+
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Knowledge sources'), w ? h('button', { class: 'btn small', onclick: () => addSource(v) }, 'Add source') : null),
+      h('div', { class: 'banner info' }, k.notes.join(' ')),
+      k.weakly_sourced_evidence.length ? h('div', { class: 'banner warn' }, `${k.weakly_sourced_evidence.length} claim(s) rest on a source you rated low or unknown.`) : null,
+      table([{ title: 'Source', render: (s) => h('div', null, s.url ? h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.title) : h('strong', null, s.title), s.notes ? h('div', { class: 'small muted' }, s.notes) : null) },
+        { title: 'Kind', render: (s) => label(s.kind) },
+        { title: 'Publisher', render: (s) => s.publisher ?? '' },
+        { title: 'Published', render: (s) => s.published_on ?? h('span', { class: 'muted' }, 'Unknown') },
+        { title: 'Credibility', render: (s) => badge(s.credibility === 'high' ? 'ok' : s.credibility === 'low' ? 'warn' : s.credibility === 'unknown' ? 'warn' : '', s.credibility) },
+        { title: 'Access', render: (s) => s.paywalled ? badge('warn', 'Paywalled') : h('span', { class: 'muted small' }, 'Open') },
+        { title: 'Cited by', num: true, render: (s) => String(s.cited_by) }], k.sources, { empty: 'No sources. A source is where a claim came from, so a colleague can check it.' }),
+      k.uncited_evidence.length ? h('details', null, h('summary', { class: 'small' }, `Evidence naming no source (${k.uncited_evidence.length})`),
+        h('ul', { class: 'small tight' }, k.uncited_evidence.map((e) => h('li', null, e.claim, ' ', h('span', { class: 'muted' }, `(${e.kind})`))))) : null));
 }
 function addEvidence(v) {
   const claim = h('textarea'), kind = h('select', null, ['primary', 'secondary', 'vendor_claim', 'assumption', 'hypothesis'].map((k) => h('option', { value: k }, label(k)))), conf = h('select', null, ['low', 'medium', 'high'].map((k) => h('option', { value: k }, k))), url = h('input', { type: 'url', placeholder: 'https://' }), note = h('input', { placeholder: 'e.g. Interview with QA lead' }), date = h('input', { type: 'date' });
   modal('Add evidence', h('div', null, field('Claim', claim), field('Type', kind), field('Confidence', conf), field('Source URL', url), field('Or source note', note), field('Observed on', date)), [{ label: 'Save', run: async () => { await post(`/ventures/${v.id}/evidence`, { claim: claim.value, kind: kind.value, confidence: conf.value, source_url: url.value || undefined, source_note: note.value || undefined, observed_on: date.value || undefined }); rerender(); } }]);
+}
+function addSource(v) {
+  const t = h('input'), kind = h('select', null, ['interview', 'survey', 'report', 'dataset', 'article', 'vendor_doc', 'regulation', 'internal', 'other'].map((x) => h('option', { value: x }, label(x))));
+  const url = h('input', { type: 'url', placeholder: 'https://' }), pub = h('input'), on = h('input', { type: 'date' });
+  const cred = h('select', null, ['high', 'medium', 'low', 'unknown'].map((x) => h('option', { value: x, selected: x === 'unknown' }, label(x))));
+  const pay = h('input', { type: 'checkbox' }), notes = h('textarea', { placeholder: 'Who you spoke to, what it covers, what it does not' });
+  modal('Add knowledge source', h('div', null,
+    h('p', { class: 'muted small' }, 'Recording a source does not make its claim true. Credibility is your judgement, and a vendor describing its own product cannot be rated high.'),
+    field('Title', t), field('Kind', kind), field('URL', url, 'Leave empty for an interview; put who you spoke to in the notes.'), field('Publisher', pub), field('Published on', on), field('Credibility', cred),
+    h('label', { class: 'row' }, pay, 'Paywalled'), field('Notes', notes)),
+    [{ label: 'Add', run: async () => { await post(`/ventures/${v.id}/knowledge`, { title: t.value, kind: kind.value, url: url.value || undefined, publisher: pub.value || undefined, published_on: on.value || undefined, credibility: cred.value, paywalled: pay.checked, notes: notes.value || undefined }); rerender(); } }]);
 }
 
 const BRIEF_TEMPLATE = { product_purpose: '', user_roles: [''], functional_requirements: [''], user_journeys: [], data_model_expectations: '', integrations: [], security_privacy_requirements: '', design_direction: '', acceptance_criteria: [''], testing_requirements: '', deployment_expectations: '' };
 const HORIZONS = [['now', 'Now'], ['next', 'Next'], ['later', 'Later']];
 
 async function product(v) {
-  const [p, jobs, agents, evidence] = await Promise.all([get(`/ventures/${v.id}/product`), get(`/ventures/${v.id}/ai-company/jobs`), get(`/ventures/${v.id}/agents`), get(`/ventures/${v.id}/evidence`)]);
+  const [p, jobs, agents, evidence, inc] = await Promise.all([get(`/ventures/${v.id}/product`), get(`/ventures/${v.id}/ai-company/jobs`), get(`/ventures/${v.id}/agents`), get(`/ventures/${v.id}/evidence`), get(`/ventures/${v.id}/incidents`)]);
   const pm = agents.find((a) => a.tools.includes('aicompany.submit_brief') && a.status !== 'retired');
   const w = v.caps['product.write'];
   const reqById = Object.fromEntries(p.requirements.map((r) => [r.id, r]));
@@ -137,11 +172,56 @@ async function product(v) {
             ...nextRelease(rel.status).map((st) => h('button', { class: 'btn small', onclick: async () => { await post(`/ventures/${v.id}/releases/${rel.id}/status`, { status: st }); rerender(); } }, st === 'released' ? 'Mark released' : label(st))),
             h('button', { class: 'btn small', onclick: () => newDeployment(v, rel) }, 'Record deployment')) : null)))) : h('div', { class: 'empty' }, 'No releases. A deployed AI Company build also creates one here.')),
 
+    incidentsCard(v, inc, p.releases),
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'AI Company builds'), v.caps['tasks.write'] ? h('button', { class: 'btn small primary', disabled: !pm, onclick: () => submitBrief(v, pm), title: pm ? '' : 'Create a Product Manager agent first' }, 'Prepare build brief') : null),
       h('p', { class: 'muted small' }, 'A brief is sent only after you approve it. Status comes from the connected adapter. The local mock adapter simulates progress and builds nothing.'),
       table([{ title: 'Adapter', key: 'adapter' }, { title: 'External id', render: (j) => h('span', { class: 'mono' }, j.external_id) }, { title: 'Status', render: (j) => badge(j.status === 'deployed' ? 'ok' : j.status) }, { title: 'Last polled', render: (j) => ago(j.last_polled_at) }, { title: 'Handover', render: (j) => j.handover_json ? JSON.parse(j.handover_json).notes ?? '' : '' }], jobs, { empty: 'No builds submitted.' }),
       jobs.some((j) => !['deployed', 'failed'].includes(j.status)) && pm ? h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: async () => { await post('/tasks', { venture_id: v.id, title: 'Poll AI Company build status', agent_id: pm.id, tool_name: 'aicompany.poll' }); toast('Poll queued. It runs on the next tick (up to 2s).'); } }, 'Poll status')) : null));
 }
+function incidentsCard(v, inc, releases) {
+  const w = v.caps['product.write'];
+  const nextInc = { open: ['mitigated', 'resolved'], mitigated: ['resolved', 'open'], resolved: ['open'] };
+  const mins = (x) => x == null ? h('span', { class: 'muted' }, '\u2014') : x < 90 ? `${Math.round(x)} min` : `${(x / 60).toFixed(1)} h`;
+  return h('div', { class: 'card' }, h('header', null, h('h2', null, 'Incidents'), w ? h('button', { class: 'btn small', onclick: () => newIncident(v, releases) }, 'Open incident') : null),
+    inc.notes.length ? h('div', { class: 'banner info' }, inc.notes.join(' ')) : null,
+    h('div', { class: 'grid g4' },
+      kpi('Open', String(inc.open_count), inc.by_severity.filter((s) => s.open).map((s) => `${s.open} ${s.severity}`).join(', ') || 'None open', { na: inc.open_count > 0 }),
+      kpi('Recorded', String(inc.incidents.length), 'All time'),
+      kpi('Median to mitigate', mins(inc.median_time_to_mitigate_minutes.value), `Sample of ${inc.median_time_to_mitigate_minutes.sample}`, { na: inc.median_time_to_mitigate_minutes.value == null, def: inc.median_time_to_mitigate_minutes.definition }),
+      kpi('Median to resolve', mins(inc.median_time_to_resolve_minutes.value), `Sample of ${inc.median_time_to_resolve_minutes.sample}`, { na: inc.median_time_to_resolve_minutes.value == null, def: inc.median_time_to_resolve_minutes.definition })),
+    inc.incidents.length ? h('div', { class: 'stack' }, inc.incidents.map((i) => h('details', { class: 'tile', open: i.status !== 'resolved' },
+      h('summary', null, badge(i.severity === 'sev1' ? 'bad' : i.severity === 'sev2' ? 'warn' : '', i.severity), ' ', h('strong', null, i.title), ' ',
+        badge(i.status === 'resolved' ? 'ok' : i.status === 'mitigated' ? 'warn' : 'bad', label(i.status)), ' ',
+        h('span', { class: 'muted small' }, `detected ${ago(i.detected_at)}${i.time_to_resolve_minutes != null ? `, resolved in ${i.time_to_resolve_minutes} min` : ''}`)),
+      h('div', { class: 'stack', style: 'margin-top:10px' },
+        i.customer_impact ? h('p', { class: 'small' }, h('strong', null, 'Customer impact: '), i.customer_impact) : null,
+        i.root_cause ? h('p', { class: 'small' }, h('strong', null, 'Root cause: '), i.root_cause) : h('p', { class: 'small muted' }, 'No root cause recorded.'),
+        i.suspected_release_id ? h('p', { class: 'small muted' }, 'Suspected release: ', releases.find((r) => r.id === i.suspected_release_id)?.version ?? i.suspected_release_id) : null,
+        h('ol', { class: 'small tight' }, i.updates.map((u) => h('li', null, h('span', { class: 'muted' }, `${ago(u.at)} (${u.status_at_time}): `), u.note))),
+        w && i.status !== 'resolved' ? h('div', { class: 'row' },
+          h('button', { class: 'btn small', onclick: () => incidentNote(v, i) }, 'Add update'),
+          ...(nextInc[i.status] ?? []).map((st) => h('button', { class: 'btn small', onclick: () => moveIncident(v, i, st) }, label(st)))) : null))))
+      : h('div', { class: 'empty' }, 'No incidents. Nothing watches your software, so one exists here only when somebody opens it.'));
+}
+function newIncident(v, releases) {
+  const t = h('input'), sum = h('textarea'), sev = h('select', null, ['sev1', 'sev2', 'sev3', 'sev4'].map((x) => h('option', { value: x, selected: x === 'sev3' }, x)));
+  const imp = h('input', { placeholder: 'Who is affected and how' });
+  const rel = h('select', null, [h('option', { value: '' }, 'Not known'), ...releases.map((r) => h('option', { value: r.id }, `${r.version} ${r.title}`))]);
+  modal('Open incident', h('div', null, field('Title', t), field('What is happening', sum), field('Severity', sev, 'sev1 and sev2 cannot be resolved without a root cause.'), field('Customer impact', imp), field('Suspected release', rel)),
+    [{ label: 'Open', run: async () => { await post(`/ventures/${v.id}/incidents`, { title: t.value, summary: sum.value, severity: sev.value, customer_impact: imp.value || undefined, suspected_release_id: rel.value || undefined }); rerender(); } }]);
+}
+function incidentNote(v, i) {
+  const n = h('textarea');
+  modal(`Update on ${i.title}`, field('What changed', n), [{ label: 'Add', run: async () => { await post(`/ventures/${v.id}/incidents/${i.id}/updates`, { note: n.value }); rerender(); } }]);
+}
+function moveIncident(v, i, status) {
+  if (status !== 'resolved') return post(`/ventures/${v.id}/incidents/${i.id}/status`, { status }).then(rerender);
+  const rc = h('textarea', { placeholder: 'What caused it. If you never found out, say that.' }, i.root_cause ?? '');
+  const n = h('input');
+  modal(`Resolve ${i.title}`, h('div', null, ['sev1', 'sev2'].includes(i.severity) ? h('p', { class: 'muted small' }, 'A major incident needs a root cause. Recording that none was established is a valid answer.') : null, field('Root cause', rc), field('Closing note', n)),
+    [{ label: 'Resolve', run: async () => { await post(`/ventures/${v.id}/incidents/${i.id}/status`, { status: 'resolved', root_cause: rc.value || undefined, note: n.value || undefined }); rerender(); } }]);
+}
+
 const nextStatuses = (s) => ({ idea: ['planned', 'dropped'], planned: ['in_build', 'dropped'], in_build: ['shipped', 'planned'], shipped: [], dropped: [] })[s] ?? [];
 const nextReq = (s) => ({ proposed: ['accepted', 'dropped'], accepted: ['built', 'dropped'], built: [], dropped: ['proposed'] })[s] ?? [];
 const nextRelease = (s) => ({ planned: ['building', 'released'], building: ['released'], released: ['rolled_back'], rolled_back: [] })[s] ?? [];
@@ -475,9 +555,50 @@ async function agents(v) {
   return h('div', { class: 'card' }, h('header', null, h('h2', null, 'Agents'), h('a', { class: 'btn small', href: '#/agents' }, 'Open Control Room')), table([{ title: 'Agent', key: 'name' }, { title: 'Level', render: (a) => `L${a.autonomy_level}` }, { title: 'Status', render: (a) => badge(a.status) }, { title: 'Tools', render: (a) => a.tools.join(', ') }, { title: 'Done / failed', render: (a) => `${a.completed_tasks} / ${a.failed_tasks}` }], list, { empty: 'No agents.' }));
 }
 async function documents(v) {
-  const list = await get(`/ventures/${v.id}/documents`);
-  return h('div', { class: 'card' }, h('header', null, h('h2', null, 'Documents'), v.caps['tasks.write'] ? h('button', { class: 'btn small', onclick: () => addDoc(v) }, 'New document') : null),
-    list.length ? h('div', { class: 'stack' }, list.map((d) => h('details', null, h('summary', null, d.title, ' ', badge(d.status === 'approved' ? 'ok' : 'warn', d.status), ' ', h('span', { class: 'muted small' }, `${d.kind}, ${ago(d.created_at)}`)), h('div', { class: 'pre' }, d.body)))) : h('div', { class: 'empty' }, 'No documents. Agent drafts land here as drafts, never as approved.'));
+  const [list, files] = await Promise.all([get(`/ventures/${v.id}/documents`), get(`/ventures/${v.id}/files`)]);
+  const w = v.caps['documents.write'];
+  const mb = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  return h('div', { class: 'stack' },
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Documents'), v.caps['tasks.write'] ? h('button', { class: 'btn small', onclick: () => addDoc(v) }, 'New document') : null),
+      list.length ? h('div', { class: 'stack' }, list.map((d) => h('details', null, h('summary', null, d.title, ' ', badge(d.status === 'approved' ? 'ok' : 'warn', d.status), ' ', h('span', { class: 'muted small' }, `${d.kind}, ${ago(d.created_at)}`)), h('div', { class: 'pre' }, d.body)))) : h('div', { class: 'empty' }, 'No documents. Agent drafts land here as drafts, never as approved.')),
+
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Files'),
+      w ? h('label', { class: 'btn small' }, 'Upload', h('input', { type: 'file', style: 'display:none', multiple: true, onchange: (e) => uploadFiles(v, [...e.target.files], list) })) : null),
+      h('p', { class: 'muted small' }, files.note),
+      files.missing_on_disk ? h('div', { class: 'banner warn' }, `${files.missing_on_disk} file(s) are recorded but missing from disk.`) : null,
+      h('p', { class: 'small muted' }, `${files.count} file(s), ${mb(files.total_bytes)} stored. Up to ${mb(files.max_upload_bytes)} per upload.`),
+      table([
+        { title: 'File', render: (f) => f.deleted ? h('span', { class: 'muted' }, f.filename) : h('a', { href: `/api/ventures/${v.id}/files/${f.id}/content` }, f.filename) },
+        { title: 'Type', render: (f) => h('span', { class: 'small' }, f.content_type) },
+        { title: 'Size', num: true, render: (f) => mb(f.size_bytes) },
+        { title: 'Document', render: (f) => list.find((d) => d.id === f.document_id)?.title ?? '' },
+        { title: 'Checksum', render: (f) => h('span', { class: 'mono small', title: f.sha256 }, f.sha256.slice(0, 12)) },
+        { title: 'Added', render: (f) => ago(f.created_at) },
+        { title: '', render: (f) => f.deleted ? badge('muted', 'deleted') : w ? h('button', { class: 'btn small danger', onclick: () => removeFile(v, f) }, 'Delete') : null },
+      ], files.files, { empty: 'No files.' })));
+}
+async function uploadFiles(v, chosen, docs) {
+  if (!chosen.length) return;
+  let ok = 0;
+  for (const file of chosen) {
+    try {
+      const csrf = document.cookie.match(/(?:^|;\s*)vos_csrf=([^;]*)/)?.[1] ?? '';
+      const res = await fetch(`/api/ventures/${v.id}/files`, { method: 'POST', credentials: 'same-origin', body: file,
+        headers: { 'content-type': file.type || 'application/octet-stream', 'x-csrf-token': csrf, 'x-filename': encodeURIComponent(file.name).replace(/%20/g, ' ') } });
+      if (!res.ok) { const b = await res.json().catch(() => null); toast(`${file.name}: ${b?.error ?? res.statusText}`, true); continue; }
+      const out = await res.json();
+      if (out.duplicate_of) toast(`${out.filename} is identical to ${out.duplicate_of.filename}, which is already here.`);
+      ok++;
+    } catch (e) { toast(`${file.name}: ${e.message}`, true); }
+  }
+  if (ok) toast(`Uploaded ${ok} file(s)`);
+  void docs;
+  rerender();
+}
+function removeFile(v, f) {
+  const why = h('input', { placeholder: 'Why it is being removed' });
+  modal(`Delete ${f.filename}`, h('div', null, h('p', { class: 'muted small' }, 'The bytes go from disk and cannot be recovered. The record of the file and its checksum stay, so the history still makes sense.'), field('Reason', why)),
+    [{ label: 'Delete', run: async () => { await del(`/ventures/${v.id}/files/${f.id}`, { reason: why.value || undefined }); rerender(); } }]);
 }
 function addDoc(v) { const t = h('input'), k = h('input', { placeholder: 'memo, plan, script...' }), b = h('textarea', { style: 'min-height:200px' }); modal('New document', h('div', null, field('Title', t), field('Kind', k), field('Body', b)), [{ label: 'Save draft', run: async () => { await post(`/ventures/${v.id}/documents`, { title: t.value, kind: k.value, body: b.value }); rerender(); } }]); }
 

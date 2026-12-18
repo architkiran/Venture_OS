@@ -29,6 +29,11 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `checks.js` | Reconciliation checks over stored records |
 | `export.js` | JSON and CSV export, with CSV formula defusing |
 | `demo.js` | Counting and removing demo data |
+| `growth.js` | Cross-venture acquisition comparison |
+| `incidents.js` | Incidents, timeline, measured response times |
+| `knowledge.js` | Knowledge sources and evidence citations |
+| `files.js` | Upload storage, checksums, safe serving |
+| `ops.js` | CSRF tokens, retention, backups, metrics, access log |
 | `aicompany.js` | Brief schema and the mock and HTTP adapters |
 | `ventures.js` | Venture, intake and agent lifecycle |
 | `routes.js`, `server.js` | HTTP surface, static files, headers |
@@ -76,6 +81,8 @@ Venture-owned tables carry `venture_id`. Portfolio scope uses a NULL venture on 
 - Agents and work: `agents`, `tasks`, `task_dependencies`, `task_logs`, `tool_calls`, `model_usage`, `approvals`, `ai_company_jobs`
 - Business: `customers`, `subscriptions`, `revenue_records`, `expense_records`, `fx_rates`
 - Autonomy: `policies`, `policy_uses`
+- Engineering and research: `incidents`, `incident_updates`, `knowledge_sources`
+- Storage and operations: `files`, `retention_policies`, `backups`
 - Operations: `workflows`, `workflow_steps`, `workflow_runs`, `workflow_run_steps`
 - Platform: `audit_events`, `integrations`, `notifications`, `notification_reads`
 
@@ -119,6 +126,11 @@ These rules are what make the records mean something. Each has a test.
 - Removing demo data deletes only rows belonging to a demo venture or flagged as demo, and never touches the audit log, because deleting an entry would break the hash chain for every entry after it.
 - An export carries no password hash, session token or credential value, and records whether the audit chain verified at the moment it was taken.
 - A CSV cell beginning with `=`, `+`, `-` or `@` is prefixed with an apostrophe, so a spreadsheet treats it as text rather than a formula.
+- An uploaded file is stored under its row id, never the name it arrived with, so a filename cannot escape the folder. Only images, PDFs and plain text are served with their own content type; everything else, SVG included, is sent as `application/octet-stream` with `Content-Disposition: attachment`, because an SVG served inline would run script on this origin.
+- A sev1 or sev2 incident cannot be resolved without a root cause. Recording that none was established is a valid answer; closing in silence is not.
+- A vendor document cannot be recorded as highly credible, and an interview cannot be recorded as a URL.
+- Retention never covers the audit log, and a retention period cannot go below the minimum declared for that record type.
+- A cookie-authenticated write must echo the CSRF cookie in a header. A bearer-token request is exempt, because a cross-site page cannot set an `Authorization` header.
 - A task whose dependency can never complete is cancelled, with or without a tool. A failure records whether it was retryable, so a non-retryable failure counts as dead at once rather than leaving dependents queued forever.
 
 ## Security model
@@ -129,6 +141,7 @@ These rules are what make the records mean something. Each has a test.
 - Secrets: integrations store only the name of an environment variable. The audit log redacts keys that look like secrets. Static files are served with a restrictive CSP.
 - Untrusted input: agent tool inputs are validated by Zod schemas. Web pages, documents and messages are never concatenated into instructions, because no language model reads them yet. When one is added, it must go through the same typed tools.
 - Known limits: the audit chain detects edits but an attacker with database write access can rebuild it. SQLite is not encrypted at rest. There is no CSRF token beyond SameSite and Origin checks. There is no HTTPS termination. Treat this as a local or single-tenant deployment behind a TLS proxy.
+- Encryption at rest is not implemented: `node:sqlite` has no SQLCipher, so the database file is plain. `docs/DEPLOYMENT.md` says to encrypt the volume, which covers the database, the uploaded files and the backups together.
 - Export is the manual substitute for backups. It records whether the chain verified when it was taken, so two exports can be compared to see whether history was rewritten between them.
 
 ## Metrics

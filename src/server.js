@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { bootstrap } from './app.js';
 import { buildRouter, errorHandler } from './routes.js';
 import { tick } from './runtime.js';
+import { accessLog } from './ops.js';
 
 export function createApp(ctx) {
   const app = express();
@@ -15,6 +16,7 @@ export function createApp(ctx) {
     res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
     next();
   });
+  app.use(accessLog(ctx));
   app.use(express.json({ limit: '1mb' }));
   app.use('/api', (req, res, next) => {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {

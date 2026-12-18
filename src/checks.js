@@ -112,6 +112,30 @@ const CHECKS = [
       .map((w) => ({ label: `${w.name} was due on ${w.next_due_on}`, entity_type: 'workflow', entity_id: w.id })),
   },
   {
+    key: 'incident_open_too_long', severity: 'warn', scope: 'venture',
+    title: 'Incident open for more than 7 days',
+    means: 'The incident has not been mitigated or resolved in a week. Either it is still hurting customers or it was fixed and nobody closed it.',
+    action: 'Update it, or resolve it with what you found.',
+    find: (ctx, v, today) => all(ctx.db, `SELECT id, title, severity FROM incidents WHERE venture_id=? AND status<>'resolved' AND detected_at<?`, v.id, addDays(today, -7) + 'T00:00:00.000Z')
+      .map((i) => ({ label: `[${i.severity}] ${i.title}`, entity_type: 'incident', entity_id: i.id })),
+  },
+  {
+    key: 'major_incident_without_root_cause', severity: 'warn', scope: 'venture',
+    title: 'Major incident resolved with no root cause recorded',
+    means: 'A sev1 or sev2 incident was closed without saying what caused it, so nothing stops it happening again.',
+    action: 'Add the root cause, or record plainly that none was established.',
+    find: (ctx, v) => all(ctx.db, `SELECT id, title FROM incidents WHERE venture_id=? AND status='resolved' AND severity IN ('sev1','sev2') AND (root_cause IS NULL OR TRIM(root_cause)='')`, v.id)
+      .map((i) => ({ label: i.title, entity_type: 'incident', entity_id: i.id })),
+  },
+  {
+    key: 'evidence_without_source', severity: 'info', scope: 'venture',
+    title: 'Evidence with no source recorded',
+    means: 'Primary or secondary evidence names no knowledge source, so a colleague cannot check where the claim came from.',
+    action: 'Record the source and cite it from the evidence.',
+    find: (ctx, v) => all(ctx.db, `SELECT id, claim FROM evidence WHERE venture_id=? AND kind IN ('primary','secondary') AND source_id IS NULL`, v.id)
+      .map((e) => ({ label: e.claim, entity_type: 'evidence', entity_id: e.id })),
+  },
+  {
     key: 'level3_agent_without_policy', severity: 'warn', scope: 'portfolio',
     title: 'Agent at level 3 with no policy in force',
     means: 'The agent looks more autonomous than it is. With no active policy it behaves exactly as level 2.',

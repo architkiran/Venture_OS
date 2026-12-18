@@ -1,7 +1,11 @@
 import { toast } from './ui.js';
 export class ApiError extends Error { constructor(status, msg, body) { super(msg); this.status = status; this.body = body; } }
+const csrfToken = () => (document.cookie.match(/(?:^|;\s*)vos_csrf=([^;]*)/)?.[1] ?? '');
+
 export async function api(method, path, body, { quiet = false } = {}) {
-  const res = await fetch('/api' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  const headers = body ? { 'content-type': 'application/json' } : {};
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) headers['x-csrf-token'] = csrfToken();
+  const res = await fetch('/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const detail = data?.issues ? ': ' + data.issues.map((i) => `${i.path ? i.path + ' ' : ''}${i.message}`).join('; ') : '';

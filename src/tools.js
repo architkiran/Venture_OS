@@ -8,6 +8,9 @@ import { BriefSchema, adapterFor, JOB_STATUSES } from './aicompany.js';
 import { addRequirement, createRoadmapItem, releaseFromAiCompany, RequirementInput, RoadmapInput } from './product.js';
 import { noteDeal } from './sales.js';
 import { runChecks } from './checks.js';
+import { growthReview } from './growth.js';
+import { openIncident, IncidentInput } from './incidents.js';
+import { addSource, SourceInput } from './knowledge.js';
 import { createCampaign, CHANNELS } from './marketing.js';
 import { draftReply } from './support.js';
 
@@ -39,6 +42,11 @@ export const TOOLS = {
     impact: 'internal_write', scope: 'venture', input: z.object({ end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
     describe: () => 'Generate weekly venture report',
     run(ctx, { task, actor }, input) { return { report_id: generateWeekly(ctx, actor, task.venture_id, input.end_date) }; },
+  }),
+  'portfolio.growth_review': tool({
+    impact: 'read', scope: 'portfolio', input: z.object({ days: z.number().int().min(7).max(366).default(90) }),
+    describe: (i) => `Compare acquisition channels across ventures over ${i.days ?? 90} days`,
+    run(ctx, _c, i) { return growthReview(ctx, all(ctx.db, `SELECT id FROM ventures WHERE status<>'archived'`).map((v) => v.id), { days: i.days }); },
   }),
   'portfolio.briefing': tool({
     impact: 'internal_write', scope: 'portfolio', input: z.object({ end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
@@ -137,6 +145,16 @@ export const TOOLS = {
       const r = runChecks(ctx, [task.venture_id], { includePortfolio: false });
       return { ...r, results: r.results.filter((x) => !x.passed), passed_checks: r.results.filter((x) => x.passed).map((x) => x.key) };
     },
+  }),
+  'engineering.open_incident': tool({
+    impact: 'internal_write', scope: 'venture', input: IncidentInput,
+    describe: (i) => `Open ${i.severity} incident "${i.title}"`,
+    run(ctx, { task, actor }, i) { return openIncident(ctx, actor, task.venture_id, i); },
+  }),
+  'research.add_source': tool({
+    impact: 'draft', scope: 'venture', input: SourceInput,
+    describe: (i) => `Record source "${i.title}" (${i.kind})`,
+    run(ctx, { task, actor }, i) { return addSource(ctx, actor, task.venture_id, i); },
   }),
   'outreach.send_email': tool({
     impact: 'external', scope: 'venture', reversible: false, input: z.object({ to: z.array(z.string().email()).min(1).max(50), subject: z.string().min(1), body: z.string().min(1) }),

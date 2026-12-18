@@ -43,14 +43,15 @@ export const MAX_CHILDREN_PER_TASK = 5;
 export const PORTFOLIO_AGENT_ROLES = {
   chief_of_staff: { name: 'Portfolio Chief of Staff', objective: 'Monitor all ventures, prepare founder briefings, recommend where attention should go.', tools: ['portfolio.briefing', 'task.create', 'document.draft', 'risk.register'], level: 1 },
   portfolio_analyst: { name: 'Portfolio Analyst', objective: 'Aggregate verified venture metrics and flag anomalies and missing data.', tools: ['venture.read_summary', 'finance.summarize', 'checks.run', 'report.weekly_generate'], level: 2 },
+  growth_director: { name: 'Growth Director', objective: 'Compare acquisition channels and cost per customer across ventures, and find marketing experiments worth reusing.', tools: ['portfolio.growth_review', 'portfolio.briefing', 'document.draft', 'task.create'], level: 1 },
   finance_controller: { name: 'Finance Controller', objective: 'Consolidate revenue and expenses; separate actual from estimated.', tools: ['finance.summarize', 'risk.register'], level: 0 },
   risk_analyst: { name: 'Risk and Compliance Analyst', objective: 'Maintain the risk register and escalate legal or regulatory uncertainty for qualified human review.', tools: ['risk.register', 'document.draft'], level: 1 },
 };
 export const VENTURE_AGENT_ROLES = {
   general_manager: { name: 'Venture General Manager', objective: 'Own the operating plan, priorities and weekly execution summary.', tools: ['venture.read_summary', 'report.weekly_generate', 'task.create', 'venture.strategy_change'], level: 2 },
-  market_research: { name: 'Market Research Agent', objective: 'Record evidence with source, date and confidence; separate evidence from assumptions.', tools: ['research.add_evidence', 'document.draft'], level: 1 },
+  market_research: { name: 'Market Research Agent', objective: 'Record evidence with source, date and confidence; separate evidence from assumptions.', tools: ['research.add_evidence', 'research.add_source', 'document.draft'], level: 1 },
   product_manager: { name: 'Product Manager', objective: 'Maintain requirements and roadmap; send approved build briefs to the AI Company.', tools: ['document.draft', 'aicompany.submit_brief', 'aicompany.poll'], level: 2 },
-  engineering: { name: 'Engineering Agent', objective: 'Track builds and deployments produced through the AI Company.', tools: ['aicompany.poll', 'risk.register'], level: 2 },
+  engineering: { name: 'Engineering Agent', objective: 'Track builds, deployments and incidents produced through the AI Company.', tools: ['aicompany.poll', 'engineering.open_incident', 'risk.register'], level: 2 },
   marketing: { name: 'Marketing Agent', objective: 'Draft positioning and campaigns. Publishing needs approval.', tools: ['document.draft', 'marketing.draft_campaign', 'outreach.send_email'], level: 1 },
   sales: { name: 'Sales Agent', objective: 'Maintain pipeline and draft outreach. External outreach needs approval.', tools: ['document.draft', 'outreach.send_email'], level: 1 },
   customer_success: { name: 'Customer Success Agent', objective: 'Categorise support requests and draft replies.', tools: ['document.draft', 'risk.register'], level: 1 },

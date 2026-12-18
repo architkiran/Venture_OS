@@ -3,7 +3,7 @@ import { get, post, put, del } from '../api.js';
 
 export async function settingsPage(params, state) {
   if (state.me.role !== 'founder') return h('div', { class: 'page' }, h('div', { class: 'card muted' }, 'Settings are founder-only.'));
-  const [ints, costs, users, fx, verify, demo] = await Promise.all([get('/integrations'), get('/costs'), get('/users'), get('/fx'), get('/audit/verify'), get('/admin/demo-data')]);
+  const [ints, costs, users, fx, verify, demo, backups, retention, metrics] = await Promise.all([get('/integrations'), get('/costs'), get('/users'), get('/fx'), get('/audit/verify'), get('/admin/demo-data'), get('/ops/backups'), get('/ops/retention'), get('/ops/metrics')]);
   const reload = () => { location.hash = '#/settings?t=' + Date.now(); };
   const ai = ints.find((i) => i.kind === 'ai_company');
   return h('div', { class: 'page stack' },
@@ -15,6 +15,34 @@ export async function settingsPage(params, state) {
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Audit chain')), h('p', null, verify.ok ? badge('ok', 'Intact') : badge('bad', `Broken at event ${verify.broken_at_seq}`)), h('p', { class: 'small muted' }, 'Every event stores a hash of the one before it. Edits to history are detectable, not impossible. Automatic off-box backups are still planned; export below is the manual equivalent.'), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/activity' }, 'Open activity log'), h('button', { class: 'btn', onclick: () => downloadExport() }, 'Export everything')))),
     h('div', { class: 'grid g2' },
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Users'), h('button', { class: 'btn small', onclick: () => addUser(reload) }, 'Add collaborator')), table([{ title: 'Name', key: 'name' }, { title: 'Email', key: 'email' }, { title: 'Role', key: 'role' }], users), h('p', { class: 'small muted' }, 'Grant venture access from the venture Settings tab or the API (POST /api/ventures/:id/members).')),
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Backups'), h('button', { class: 'btn small', onclick: async () => { const b = await post('/ops/backups', {}); toast(`Wrote ${(b.size_bytes / 1024).toFixed(0)} KB`); reload(); } }, 'Back up now')),
+        backups.stale ? h('div', { class: 'banner warn' }, `The last backup was ${backups.hours_since_last} hours ago.`) : null,
+        h('p', { class: 'small muted' }, backups.note),
+        h('p', { class: 'small mono' }, backups.directory),
+        table([{ title: 'Taken', render: (b) => ago(b.created_at) }, { title: 'Size', num: true, render: (b) => `${(b.size_bytes / 1024).toFixed(0)} KB` }, { title: 'Ventures', key: 'ventures', num: true },
+          { title: 'Chain', render: (b) => b.chain_verified ? badge('ok', 'verified') : badge('bad', 'not verified') }], backups.backups.slice(0, 6), { empty: 'None yet. One is written automatically every 24 hours while the server runs.' })),
+
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Retention')),
+        h('p', { class: 'small muted' }, retention.note),
+        table([{ title: 'Records', render: (p) => h('div', null, h('strong', null, p.label), h('div', { class: 'small muted' }, p.note)) },
+          { title: 'Rows', key: 'rows', num: true },
+          { title: 'Keep for', render: (p) => h('select', { 'aria-label': `Retention for ${p.label}`, onchange: async (e) => { await put('/ops/retention', { kind: p.kind, keep_days: e.target.value ? Number(e.target.value) : null }); reload(); } },
+            [h('option', { value: '', selected: p.keep_days === null }, 'Forever'), ...[7, 30, 90, 180, 365, 730].filter((d) => d >= p.min_days).map((d) => h('option', { value: d, selected: p.keep_days === d }, `${d} days`))]) },
+          { title: 'Past the window', num: true, render: (p) => p.rows_past_cutoff ? h('span', { class: 'warn-text' }, String(p.rows_past_cutoff)) : h('span', { class: 'muted' }, '0') }], retention.policies),
+        retention.policies.some((p) => p.rows_past_cutoff) ? h('button', { class: 'btn small danger', onclick: async () => { const r = await post('/ops/retention/apply', {}); toast(`Deleted ${r.total} row(s)`); reload(); } }, 'Apply now') : null),
+
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Health')),
+        h('div', { class: 'grid g2' },
+          h('div', null, h('div', { class: 'small muted' }, 'Uptime'), h('strong', null, `${Math.round(metrics.uptime_seconds / 60)} min`)),
+          h('div', null, h('div', { class: 'small muted' }, 'Node'), h('strong', null, metrics.node_version)),
+          h('div', null, h('div', { class: 'small muted' }, 'Memory'), h('strong', null, `${(metrics.memory_rss_bytes / 1048576).toFixed(0)} MB`)),
+          h('div', null, h('div', { class: 'small muted' }, 'Audit events'), h('strong', null, String(metrics.audit_events))),
+          h('div', null, h('div', { class: 'small muted' }, 'Failed tasks, 24h'), h('strong', { class: metrics.tasks_failed_24h ? 'warn-text' : '' }, String(metrics.tasks_failed_24h))),
+          h('div', null, h('div', { class: 'small muted' }, 'Tool errors, 24h'), h('strong', { class: metrics.tool_errors_24h ? 'warn-text' : '' }, String(metrics.tool_errors_24h))),
+          h('div', null, h('div', { class: 'small muted' }, 'Stored files'), h('strong', null, `${(metrics.files_bytes / 1048576).toFixed(1)} MB`)),
+          h('div', null, h('div', { class: 'small muted' }, 'Policy uses, 24h'), h('strong', null, String(metrics.policy_uses_24h)))),
+        h('p', { class: 'small muted' }, 'One structured JSON line per request goes to standard output for whatever collects it. Nothing is sent anywhere.')),
+
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Demo data')),
         demo.present
           ? h('div', { class: 'stack' },

@@ -23,8 +23,9 @@ export function bootstrap(opts = {}) {
     createUser(ctx, { email: ctx.env.VENTURE_OS_FOUNDER_EMAIL || 'founder@local', name: 'Founder', role: 'founder', token: founderToken });
   }
   for (const [kind] of INTEGRATION_KINDS) run(ctx.db, `INSERT OR IGNORE INTO integrations (kind, mode, updated_at) VALUES (?, 'disconnected', ?)`, kind, ctx.iso());
-  if (!get(ctx.db, 'SELECT 1 x FROM agents WHERE venture_id IS NULL')) {
-    for (const role of Object.keys(PORTFOLIO_AGENT_ROLES)) createAgent(ctx, SYSTEM, null, { role });
+  // Per role, not all-or-nothing: a role added to a later build must still reach an existing database.
+  for (const role of Object.keys(PORTFOLIO_AGENT_ROLES)) {
+    if (!get(ctx.db, 'SELECT 1 x FROM agents WHERE venture_id IS NULL AND role=?', role)) createAgent(ctx, SYSTEM, null, { role });
   }
   recoverStale(ctx);
   return { ctx, founderToken };
