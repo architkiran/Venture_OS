@@ -1,13 +1,13 @@
 import { h, kpi, table, badge, money, moneyMap, ago, label, modal, field, toast, lineChart } from '../ui.js';
 import { get, post, patch } from '../api.js';
 
-const TABS = [['overview', 'Overview'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['sales', 'Sales pipeline'], ['support', 'Support'], ['customers', 'Customers'], ['finance', 'Finance'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
-const PLANNED = [['marketing', 'Marketing'], ['operations', 'Operations workflows'], ['analytics', 'Analytics']];
+const TABS = [['overview', 'Overview'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['sales', 'Sales pipeline'], ['support', 'Support'], ['operations', 'Operations'], ['customers', 'Customers'], ['finance', 'Finance'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
+const PLANNED = [['marketing', 'Marketing'], ['analytics', 'Analytics']];
 
 export async function workspace({ id, tab }, state) {
   const v = await get(`/ventures/${id}`);
   const body = h('div', null);
-  const view = { overview, strategy, research, product, sales, support, customers, finance, tasks, agents, documents, reports, activity, settings }[tab];
+  const view = { overview, strategy, research, product, sales, support, operations, customers, finance, tasks, agents, documents, reports, activity, settings }[tab];
   if (view) body.append(await view(v, state));
   else if (PLANNED.some(([k]) => k === tab)) body.append(h('div', { class: 'card' }, h('h2', null, PLANNED.find(([k]) => k === tab)[1]), h('p', { class: 'muted' }, 'Planned. This section has no backend yet, so it is not shown as working. Related work can already be tracked in Tasks and Documents.')));
   else body.append(h('div', { class: 'empty' }, 'Unknown section'));
@@ -283,6 +283,73 @@ function reply(v, t) {
   const b = h('textarea', { style: 'min-height:140px' });
   modal(`Reply to ${t.subject}`, h('div', null, h('p', { class: 'muted small' }, 'This records what you sent. The build cannot send it for you.'), field('Reply', b)),
     [{ label: 'Record reply', run: async () => { await post(`/ventures/${v.id}/tickets/${t.id}/messages`, { body: b.value, author: 'team' }); rerender(); } }]);
+}
+
+const CADENCE_LABELS = [['manual', 'Manual only'], ['weekly', 'Weekly'], ['fortnightly', 'Fortnightly'], ['monthly', 'Monthly']];
+async function operations(v) {
+  const [w, agents, members] = await Promise.all([get(`/ventures/${v.id}/workflows`), get(`/ventures/${v.id}/agents`), get(`/ventures/${v.id}/members`).catch(() => [])]);
+  const canEdit = v.caps.manage, canRun = v.caps['tasks.write'];
+  const runBadge = (r) => badge(r.status === 'completed' ? 'ok' : r.status === 'incomplete' ? 'warn' : '', label(r.status));
+  return h('div', { class: 'stack' },
+    h('div', { class: 'banner info' }, w.notes.join(' ')),
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Recurring workflows'), canEdit ? h('button', { class: 'btn small primary', onclick: () => newWorkflow(v, agents, members) }, 'New workflow') : null),
+      w.workflows.length ? h('div', { class: 'stack' }, w.workflows.map((wf) => h('details', { class: 'tile', open: wf.status === 'active' && wf.overdue },
+        h('summary', null, h('strong', null, wf.name), ' ', badge(wf.status === 'archived' ? 'muted' : wf.overdue ? 'warn' : 'ok', wf.status === 'archived' ? 'archived' : wf.overdue ? 'due' : 'active'), ' ',
+          h('span', { class: 'muted small' }, `${wf.steps.length} step(s) · ${label(wf.cadence)}${wf.next_due_on ? ` · next ${wf.next_due_on}` : ''}${wf.auto_start ? ' · starts itself' : ''}`)),
+        h('div', { class: 'stack', style: 'margin-top:10px' },
+          wf.description ? h('p', { class: 'small' }, wf.description) : null,
+          h('ol', { class: 'small tight' }, wf.steps.map((s) => h('li', null, s.title,
+            h('span', { class: 'muted' }, ' ', s.tool_name ? `${agents.find((a) => a.id === s.agent_id)?.name ?? 'agent'} runs ${s.tool_name}` : s.agent_id ? agents.find((a) => a.id === s.agent_id)?.name ?? 'agent' : 'a person',
+              s.waits_for_previous && s.position > 0 ? ', after the step above' : '', s.due_days != null ? `, due in ${s.due_days} day(s)` : '')))),
+          wf.runs.length ? table([{ title: 'Started', render: (r) => ago(r.started_at) }, { title: 'Trigger', render: (r) => label(r.trigger) },
+            { title: 'Progress', render: (r) => `${r.steps_done} / ${r.steps_total}` }, { title: 'Status', render: runBadge },
+            { title: 'Note', render: (r) => r.note_on_status ?? '' },
+            { title: 'Steps', render: (r) => h('div', { class: 'small' }, r.tasks.map((x) => h('div', null, h('a', { href: `#/tasks?open=${x.id}` }, x.title), ' ', badge(x.status === 'completed' ? 'ok' : ['failed', 'cancelled'].includes(x.status) ? 'warn' : '', x.status)))) }], wf.runs)
+            : h('div', { class: 'empty small' }, 'Never run.'),
+          h('div', { class: 'row' },
+            canRun && wf.status === 'active' ? h('button', { class: 'btn small primary', onclick: async () => { try { const r = await post(`/ventures/${v.id}/workflows/${wf.id}/runs`, {}); toast(`Started ${r.task_ids.length} task(s)`); } catch (e) { toast(e.message); } rerender(); } }, 'Run now') : null,
+            canEdit && wf.cadence !== 'manual' ? h('button', { class: 'btn small', onclick: async () => { await patch(`/ventures/${v.id}/workflows/${wf.id}`, { auto_start: !wf.auto_start }); rerender(); } }, wf.auto_start ? 'Stop starting itself' : 'Let it start itself') : null,
+            canEdit ? h('button', { class: 'btn small', onclick: async () => { await patch(`/ventures/${v.id}/workflows/${wf.id}`, { status: wf.status === 'active' ? 'archived' : 'active' }); rerender(); } }, wf.status === 'active' ? 'Archive' : 'Reactivate') : null)))))
+        : h('div', { class: 'empty' }, 'No workflows. A workflow is a checklist whose steps become real tasks, in order.')));
+}
+function newWorkflow(v, agents, members) {
+  const name = h('input'), desc = h('textarea');
+  const cad = h('select', null, CADENCE_LABELS.map(([k, l]) => h('option', { value: k }, l)));
+  const auto = h('input', { type: 'checkbox' });
+  const live = agents.filter((a) => a.status !== 'retired');
+  const rows = h('div', { class: 'stack' });
+  const addRow = () => {
+    const title = h('input', { placeholder: 'What happens in this step' });
+    const owner = h('select', null, [h('option', { value: '' }, 'A person'), ...live.map((a) => h('option', { value: a.id }, a.name))]);
+    const toolSel = h('select');
+    const person = h('select', null, members.length ? members.map((m) => h('option', { value: m.id }, m.name ?? m.email)) : [h('option', { value: '' }, 'Assign later')]);
+    const due = h('input', { type: 'number', min: 0, max: 90, placeholder: 'Due in days' });
+    const wait = h('input', { type: 'checkbox', checked: true });
+    const drawTools = () => {
+      const a = live.find((x) => x.id === owner.value);
+      toolSel.replaceChildren(h('option', { value: '' }, a ? 'No tool, the agent is just the owner' : 'Not applicable'), ...(a ? a.tools.map((t) => h('option', { value: t }, t)) : []));
+      person.style.display = owner.value ? 'none' : '';
+    };
+    owner.onchange = drawTools; drawTools();
+    const row = h('div', { class: 'tile', 'data-step': '1' }, h('div', { class: 'grid g3' }, field('Step', title), field('Owner', owner), field('Tool', toolSel)),
+      h('div', { class: 'grid g3' }, field('Person', person), field('Due in days', due), h('label', { class: 'row' }, wait, 'Wait for the step above')),
+      h('button', { class: 'btn small danger', onclick: () => row.remove() }, 'Remove step'));
+    row._read = () => ({ title: title.value, agent_id: owner.value || undefined, tool_name: toolSel.value || undefined, assignee_user_id: owner.value ? undefined : (person.value || undefined), due_days: due.value === '' ? undefined : Number(due.value), waits_for_previous: wait.checked });
+    rows.append(row);
+  };
+  addRow();
+  modal('New workflow', h('div', null,
+    h('p', { class: 'muted small' }, 'Each step becomes a task when the workflow runs. Steps that need approval still stop at the Approvals inbox, and an agent only runs a tool it already holds.'),
+    field('Name', name), field('Description', desc), field('Cadence', cad),
+    h('label', { class: 'row' }, auto, 'Let it start itself when due'),
+    h('p', { class: 'muted small' }, 'Automatic runs happen only while the server is up. If it was down when one came due, it starts once at the next start. Missed occurrences are not backfilled.'),
+    h('h3', null, 'Steps'), rows, h('button', { class: 'btn small', onclick: addRow }, 'Add step')),
+    [{ label: 'Create', run: async () => {
+      const steps = [...rows.querySelectorAll('[data-step]')].map((r) => r._read()).filter((s) => s.title.trim());
+      if (!steps.length) throw new Error('Add at least one step');
+      await post(`/ventures/${v.id}/workflows`, { name: name.value, description: desc.value, cadence: cad.value, auto_start: auto.checked, steps });
+      rerender();
+    } }]);
 }
 
 async function customers(v) {

@@ -14,6 +14,7 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `audit.js` | Hash-chained audit log, redaction, verification |
 | `domain.js` | Task transition table, base autonomy rule, agent role presets |
 | `policies.js` | Level 3 policies: matching, limits, use counters |
+| `workflows.js` | Recurring checklists, runs, due-date scheduling |
 | `tasks.js` | Task creation, routing through policy, transitions, cancel, retry, reassign |
 | `approvals.js` | Approval decisions and their effect on tasks |
 | `runtime.js` | Tick loop, blockers, timeouts, retries, crash recovery |
@@ -71,6 +72,7 @@ Venture-owned tables carry `venture_id`. Portfolio scope uses a NULL venture on 
 - Agents and work: `agents`, `tasks`, `task_dependencies`, `task_logs`, `tool_calls`, `model_usage`, `approvals`, `ai_company_jobs`
 - Business: `customers`, `subscriptions`, `revenue_records`, `expense_records`, `fx_rates`
 - Autonomy: `policies`, `policy_uses`
+- Operations: `workflows`, `workflow_steps`, `workflow_runs`, `workflow_run_steps`
 - Platform: `audit_events`, `integrations`, `notifications`
 
 Not yet modelled from the master prompt: Campaign, Incident, KnowledgeSource, and Permission and Role as rows (roles are fixed in code).
@@ -90,6 +92,10 @@ These rules are what make the records mean something. Each has a test.
 - An expired policy does not renew itself, and revoking one takes effect on the next task.
 - A task explicitly marked as needing approval ignores any matching policy.
 - Raising an autonomy level is audited as `agent.autonomy_changed`, never silently.
+- A workflow step names an agent of its own venture, and a tool that agent already holds, or it names a person.
+- A workflow run creates ordinary tasks, so a step needing approval stops at the inbox like anything else. A run has no stored status; it is read from its tasks, so there is one source of truth.
+- A workflow starts itself only when the founder turned that on. A missed occurrence runs once at the next start and is not backfilled, and a second run never starts while one is open.
+- A task whose dependency can never complete is cancelled, with or without a tool. A failure records whether it was retryable, so a non-retryable failure counts as dead at once rather than leaving dependents queued forever.
 
 ## Security model
 

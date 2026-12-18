@@ -13,6 +13,7 @@ import { createProduct, setProductStatus, addRequirement, setRequirementStatus, 
 import { addContact, createDeal, moveDeal, noteDeal, closeDeal } from './sales.js';
 import { createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
 import { createPolicy } from './policies.js';
+import { createWorkflow, startRun } from './workflows.js';
 
 /** Demo data only. Every venture is flagged is_demo and named "[Demo] ...". Figures are generated, not real. */
 export async function seedDemo(ctx) {
@@ -139,6 +140,20 @@ export async function seedDemo(ctx) {
     createPolicy(ctx, actor, { agent_id: pmAgent.id, tool_name: 'aicompany.submit_brief', name: 'Demo: small build requests',
       reason: 'Demo policy. Small, budgeted build requests this agent already runs weekly.',
       max_per_day: 2, max_amount_cents: 50000, max_spend_cents_per_month: 150000, expires_on: addDays(today, 45) });
+  }
+
+  // A recurring workflow, run once, so Operations shows a real run rather than an empty shell.
+  const opsAgent = get(ctx.db, 'SELECT * FROM agents WHERE venture_id=? AND role=?', ventures.trace.id, 'general_manager');
+  if (opsAgent) {
+    const wf = createWorkflow(ctx, actor, ventures.trace.id, {
+      name: 'Demo: Monday review', description: 'The weekly operating rhythm for this venture.', cadence: 'weekly', auto_start: false,
+      steps: [
+        { title: 'Read the venture summary', agent_id: opsAgent.id, tool_name: 'venture.read_summary' },
+        { title: 'Generate the weekly report', agent_id: opsAgent.id, tool_name: 'report.weekly_generate' },
+        { title: 'Read the report and set next week\u2019s priorities', assignee_user_id: founder.id, due_days: 1 },
+      ],
+    });
+    startRun(ctx, actor, ventures.trace.id, wf.id, { note: 'Demo run' });
   }
 
   const u = createUser(ctx, { email: 'demo.marketing@local', name: 'Demo Marketer', role: 'member' });

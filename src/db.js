@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','planned','awaiting_approval','queued','running','completed','failed','cancelled')),
   tool_name TEXT, tool_input_json TEXT, output_json TEXT, error TEXT,
   approval_context_json TEXT, due_at TEXT, source TEXT NOT NULL DEFAULT 'founder',
-  attempt INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 2, timeout_ms INTEGER NOT NULL DEFAULT 15000,
+  attempt INTEGER NOT NULL DEFAULT 0, retryable INTEGER, max_attempts INTEGER NOT NULL DEFAULT 2, timeout_ms INTEGER NOT NULL DEFAULT 15000,
   idempotency_key TEXT, cost_cents INTEGER NOT NULL DEFAULT 0,
   created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
   UNIQUE (venture_id, idempotency_key)
@@ -262,6 +262,30 @@ CREATE TABLE IF NOT EXISTS policy_uses (
   venture_id TEXT REFERENCES ventures(id), at TEXT NOT NULL, amount_cents INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_policy_uses ON policy_uses(policy_id, at);
+
+CREATE TABLE IF NOT EXISTS workflows (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  cadence TEXT NOT NULL DEFAULT 'manual' CHECK (cadence IN ('manual','weekly','fortnightly','monthly')),
+  auto_start INTEGER NOT NULL DEFAULT 0, next_due_on TEXT, last_run_at TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (venture_id, name)
+);
+CREATE TABLE IF NOT EXISTS workflow_steps (
+  id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflows(id), position INTEGER NOT NULL,
+  title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', agent_id TEXT REFERENCES agents(id),
+  tool_name TEXT, tool_input_json TEXT, assignee_user_id TEXT REFERENCES users(id),
+  waits_for_previous INTEGER NOT NULL DEFAULT 1, due_days INTEGER, priority INTEGER NOT NULL DEFAULT 3
+);
+CREATE TABLE IF NOT EXISTS workflow_runs (
+  id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflows(id), venture_id TEXT NOT NULL REFERENCES ventures(id),
+  trigger TEXT NOT NULL DEFAULT 'manual', note TEXT, started_by TEXT NOT NULL, started_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflow_run_steps (
+  run_id TEXT NOT NULL REFERENCES workflow_runs(id), step_id TEXT NOT NULL REFERENCES workflow_steps(id),
+  task_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY (run_id, step_id)
+);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY, user_id TEXT, venture_id TEXT, kind TEXT NOT NULL, message TEXT NOT NULL,

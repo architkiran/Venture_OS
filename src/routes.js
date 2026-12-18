@@ -14,6 +14,7 @@ import { generateWeekly, generatePortfolioBriefing, reportView, addDays, dayOf }
 import { answer, QUESTIONS } from './intelligence.js';
 import { pipeline, addContact, createDeal, moveDeal, noteDeal, closeDeal, STAGES as DEAL_STAGES, CONSENT_BASES } from './sales.js';
 import { supportOverview, createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
+import { workflowsOverview, createWorkflow, updateWorkflow, startRun, runView } from './workflows.js';
 import { productOverview, createProduct, setProductStatus, addRequirement, setRequirementStatus, createRoadmapItem, setRoadmapStatus, createRelease, setReleaseStatus, recordDeployment } from './product.js';
 import { INTEGRATION_KINDS } from './app.js';
 import { TOOL_CATALOG } from './tools.js';
@@ -294,6 +295,13 @@ export function buildRouter(ctx) {
   }));
   r.get('/agents/:id/policies', wrap((req) => { requireFounder(req.user); const a = get(ctx.db, 'SELECT * FROM agents WHERE id=?', req.params.id); if (!a) throw notFound('Agent not found'); return { ...agentPolicySummary(ctx, a), list: listPolicies(ctx, { agentId: a.id }) }; }));
   r.get('/agents/:id/calls', wrap((req) => { requireFounder(req.user); return all(ctx.db, 'SELECT id,task_id,tool_name,started_at,finished_at,error FROM tool_calls WHERE agent_id=? ORDER BY started_at DESC LIMIT 50', req.params.id); }));
+
+  // ---------- operations workflows ----------
+  r.get('/ventures/:vid/workflows', wrap((req) => workflowsOverview(ctx, venture(req).id)));
+  r.post('/ventures/:vid/workflows', wrap((req) => { const v = venture(req, 'manage'); return createWorkflow(ctx, req.actor, v.id, req.body); }));
+  r.patch('/ventures/:vid/workflows/:wid', wrap((req) => { const v = venture(req, 'manage'); return updateWorkflow(ctx, req.actor, v.id, req.params.wid, req.body); }));
+  r.post('/ventures/:vid/workflows/:wid/runs', wrap((req) => { const v = venture(req, 'tasks.write'); return startRun(ctx, req.actor, v.id, req.params.wid, { note: req.body?.note ?? null }); }));
+  r.get('/ventures/:vid/workflows/runs/:rid', wrap((req) => { const v = venture(req); const run_ = get(ctx.db, 'SELECT * FROM workflow_runs WHERE id=? AND venture_id=?', req.params.rid, v.id); if (!run_) throw notFound('Run not found'); return runView(ctx, run_); }));
 
   // ---------- autonomy policies ----------
   r.get('/policies', wrap((req) => { requireFounder(req.user); return listPolicies(ctx, { agentId: req.query.agent_id ? String(req.query.agent_id) : null }); }));

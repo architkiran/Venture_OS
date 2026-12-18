@@ -2,6 +2,7 @@ import { all, get, run, id, json, parse } from './db.js';
 import { audit } from './audit.js';
 import { agentActor, SYSTEM } from './context.js';
 import { transition, getTask, taskLog, notify } from './tasks.js';
+import { startDueWorkflows } from './workflows.js';
 
 const monthStart = (ctx) => ctx.iso().slice(0, 7) + '-01T00:00:00.000Z';
 
@@ -47,7 +48,7 @@ async function execute(ctx, task) {
     const msg = e.message ?? String(e);
     run(ctx.db, 'UPDATE tool_calls SET error=?, finished_at=? WHERE id=?', msg, ctx.iso(), callId);
     const cur = getTask(ctx, task.id);
-    transition(ctx, task.id, 'failed', actor, msg, { error: msg });
+    transition(ctx, task.id, 'failed', actor, msg, { error: msg, retryable: e.retryable === false ? 0 : 1 });
     if (e.retryable !== false && cur.attempt < cur.max_attempts) {
       transition(ctx, task.id, 'queued', SYSTEM, `automatic retry ${cur.attempt}/${cur.max_attempts}`);
       return 'retry';
@@ -57,8 +58,26 @@ async function execute(ctx, task) {
   }
 }
 
+
+const DEAD_DEP = `SELECT t.id, t.status FROM tasks t WHERE t.status IN ('created','planned','awaiting_approval','queued')
+  AND EXISTS (SELECT 1 FROM task_dependencies td JOIN tasks d ON d.id=td.depends_on_id
+    WHERE td.task_id=t.id AND (d.status='cancelled' OR (d.status='failed' AND (d.attempt>=d.max_attempts OR d.retryable=0))))`;
+
+/**
+ * A task whose dependency can never complete is cancelled, whether or not it has a tool.
+ * Manual steps need this as much as agent steps; otherwise a person is left holding work that
+ * waits on something already dead.
+ */
+export function cancelDeadDependents(ctx) {
+  const dead = all(ctx.db, DEAD_DEP);
+  for (const t of dead) transition(ctx, t.id, 'cancelled', SYSTEM, 'a dependency failed or was cancelled');
+  return dead.length;
+}
+
 /** Run up to `max` runnable tasks. Safe to call repeatedly; tasks are claimed by status transition. */
 export async function tick(ctx, { max = 5 } = {}) {
+  const startedWorkflows = startDueWorkflows(ctx);
+  cancelDeadDependents(ctx);
   const queued = all(ctx.db, `SELECT * FROM tasks WHERE status='queued' AND tool_name IS NOT NULL ORDER BY priority, created_at LIMIT 100`);
   const results = [];
   const skipped = [];
@@ -66,14 +85,12 @@ export async function tick(ctx, { max = 5 } = {}) {
     if (results.length >= max) break;
     const agent = get(ctx.db, 'SELECT * FROM agents WHERE id=?', t.agent_id);
     const venture = t.venture_id ? get(ctx.db, 'SELECT * FROM ventures WHERE id=?', t.venture_id) : null;
-    // a dependency that can never complete cancels its dependents
-    const dead = get(ctx.db, `SELECT 1 x FROM task_dependencies td JOIN tasks d ON d.id=td.depends_on_id WHERE td.task_id=? AND (d.status='cancelled' OR (d.status='failed' AND d.attempt>=d.max_attempts))`, t.id);
-    if (dead) { transition(ctx, t.id, 'cancelled', SYSTEM, 'a dependency failed or was cancelled'); continue; }
+    if (get(ctx.db, 'SELECT 1 x FROM tasks WHERE id=? AND status=?', t.id, 'cancelled')) continue;
     const reason = blocker(ctx, t, agent, venture);
     if (reason) { skipped.push({ task_id: t.id, reason }); continue; }
     results.push({ task_id: t.id, outcome: await execute(ctx, t) });
   }
-  return { ran: results, skipped };
+  return { ran: results, skipped, started_workflows: startedWorkflows };
 }
 
 /** After a crash, tasks stuck in running beyond their timeout are failed and re-queued within retry limits. */
