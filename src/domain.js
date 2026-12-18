@@ -14,14 +14,18 @@ export const AUTONOMY = {
   0: 'Observe: read and analyse only',
   1: 'Prepare: drafts and proposals; execution needs approval',
   2: 'Bounded execution: approved low-risk internal workflows',
-  3: 'Policy-based operation: planned, not implemented (treated as level 2)',
+  3: 'Policy-based operation: level 2, plus the narrow recurring actions an active policy covers',
   4: 'High-impact decisions: always human approval',
 };
 
 // impact classes. read < draft < internal_write < external < high
 export const IMPACT = ['read', 'draft', 'internal_write', 'external', 'high'];
 
-/** Decide what happens when an agent at `level` wants to run a tool with `impact`. Never elevates. */
+/**
+ * The base rule for an agent at `level` running a tool with `impact`. Never elevates.
+ * Level 3 adds nothing here. It is handled in route() by matching an explicit policy against a
+ * verdict of 'approve', so an agent with no policy in force behaves exactly as level 2.
+ */
 export function decide(level, impact) {
   switch (impact) {
     case 'read': return 'allow';

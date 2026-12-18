@@ -10,6 +10,7 @@ This is the first narrow release (MVP) from the master prompt. It is a working a
 - Portfolio Command Centre with per-currency finance totals, task counts, alerts, upcoming dates and a venture comparison table.
 - Intake from a plain idea. Blank answers become explicit unknowns and tasks. Nothing is guessed.
 - Agents with a scope, a tool allow-list, an autonomy level (0 to 4), pause, resume and retire.
+- Autonomy policies, which are the only thing that makes level 3 differ from level 2. A policy lets one agent run one tool unattended inside explicit limits: runs per day, most per action, most per month, and approved values for named inputs. High-impact actions can never be covered, every policy expires within a year, and every use is counted and audited. An agent at level 3 with no policy in force behaves exactly as level 2, and the Agent Control Room says so.
 - Task engine with a strict lifecycle, dependencies, retries, timeouts, idempotency keys, delegation depth and fan-out caps, per-agent concurrency and rate limits, and budget checks.
 - Approvals inbox with approve, reject and request changes. Decisions record who and when. An approved task runs the exact payload that was shown.
 - Append-only, hash-chained audit log with secret redaction and a verify endpoint.
@@ -31,7 +32,6 @@ These are labelled "planned" in the UI or return a clear "unavailable" error.
 - Sending or receiving any message. There is no inbox and no email delivery. `outreach.send_email` is gated by approval and then fails with "No email was sent." Tickets are typed in by hand or created by an agent.
 - Marketing campaigns, operations workflows, product analytics, payment and accounting connectors.
 - A language model planner. Built-in tools are deterministic and cost nothing, so model cost reads zero. The usage and budget plumbing exists and is enforced when something records usage.
-- Autonomy level 3 policies. Level 3 behaves as level 2.
 - File storage, notification delivery, backups, encryption at rest, export controls.
 - Free-form questions in Portfolio Intelligence.
 

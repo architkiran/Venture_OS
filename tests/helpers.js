@@ -4,6 +4,7 @@ import { createApp } from '../src/server.js';
 export async function start({ now = () => new Date('2026-12-18T12:00:00Z') } = {}) {
   const { ctx, founderToken } = bootstrap({ now, env: {} });
   const server = await new Promise((res) => { const s = createApp(ctx).listen(0, '127.0.0.1', () => res(s)); });
+  server.unref(); // a failing assertion skips close(); an unref'd server must not hold the run open
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const as = (token) => async (method, path, body) => {
     const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { all, get, run, id, json, parse, tx } from './db.js';
 import { audit } from './audit.js';
+import { agentPolicySummary } from './policies.js';
 import { bad, conflict, notFound } from './context.js';
 import { STAGES, STATUSES, INTAKE_FIELDS, VENTURE_AGENT_ROLES, PORTFOLIO_AGENT_ROLES } from './domain.js';
 import { createTask } from './tasks.js';
@@ -95,5 +96,6 @@ export const agentView = (ctx, a) => {
   const lastTool = get(ctx.db, 'SELECT MAX(started_at) m FROM tool_calls WHERE agent_id=?', a.id)?.m ?? null;
   const spend = get(ctx.db, `SELECT COALESCE(SUM(cost_cents),0) c FROM model_usage WHERE agent_id=? AND at>=?`, a.id, ctx.iso().slice(0, 7) + '-01').c;
   return { ...a, tools: parse(a.tools_json, []), tools_json: undefined, completed_tasks: stats.ok ?? 0, failed_tasks: stats.fail ?? 0, current_task: current ?? null,
-    last_activity: lastTool, spend_cents_month: spend, runtime_note: 'Runs only while tasks are queued and the server is up. Not a persistent background process.' };
+    last_activity: lastTool, spend_cents_month: spend, policy: agentPolicySummary(ctx, a),
+    runtime_note: 'Runs only while tasks are queued and the server is up. Not a persistent background process.' };
 };

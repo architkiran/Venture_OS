@@ -23,6 +23,7 @@ function card(a, vname, reload) {
       h('dt', null, 'Estimated cost'), h('dd', null, a.est_cost_cents ? money(a.est_cost_cents, a.currency) : 'None stated'),
       h('dt', null, 'Reversible'), h('dd', null, a.reversible === null ? 'Unknown' : a.reversible ? 'Yes' : badge('bad', 'No, cannot be undone')),
       h('dt', null, 'Evidence'), h('dd', null, a.evidence.length ? a.evidence.map((e) => h('div', null, e)) : h('span', { class: 'muted' }, 'None attached')),
+      a.policy_note ? h('dt', null, 'Why it reached you') : null, a.policy_note ? h('dd', null, a.policy_note) : null,
       h('dt', null, 'Exact data'), h('dd', null, h('div', { class: 'pre mono' }, JSON.stringify(a.payload.tool_input, null, 2)), h('div', { class: 'small muted' }, `Tool: ${a.payload.tool_name}`))),
     a.status === 'pending' ? h('div', { class: 'stack' }, note, h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: decide('approve', 'Approved and queued') }, 'Approve'), h('button', { class: 'btn', onclick: decide('request-changes', 'Sent back for changes') }, 'Request changes'), h('button', { class: 'btn danger', onclick: decide('reject', 'Rejected') }, 'Reject')))
       : h('div', { class: 'small muted' }, `Decided ${ago(a.decided_at)}${a.decision_note ? `: ${a.decision_note}` : ''}`));

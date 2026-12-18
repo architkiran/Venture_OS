@@ -7,6 +7,7 @@ import { authenticate, login, logout, requireCap, requireFounder, can, isFounder
 import { createVenture, intakeVenture, updateVenture, createAgent, updateAgent, agentView } from './ventures.js';
 import { createTask, cancelTask, retryTask, reassignTask, completeManualTask, taskView, getTask } from './tasks.js';
 import { decide, listApprovals, approvalView } from './approvals.js';
+import { createPolicy, revokePolicy, listPolicies, agentPolicySummary } from './policies.js';
 import { tick } from './runtime.js';
 import { addRevenue, addExpense, importCsv, summarize, customerCounts, setFxRate, monthlyEquivalent, convert } from './finance.js';
 import { generateWeekly, generatePortfolioBriefing, reportView, addDays, dayOf } from './reports.js';
@@ -291,7 +292,14 @@ export function buildRouter(ctx) {
     requireFounder(req.user);
     return agentView(ctx, updateAgent(ctx, req.actor, req.params.id, req.body));
   }));
+  r.get('/agents/:id/policies', wrap((req) => { requireFounder(req.user); const a = get(ctx.db, 'SELECT * FROM agents WHERE id=?', req.params.id); if (!a) throw notFound('Agent not found'); return { ...agentPolicySummary(ctx, a), list: listPolicies(ctx, { agentId: a.id }) }; }));
   r.get('/agents/:id/calls', wrap((req) => { requireFounder(req.user); return all(ctx.db, 'SELECT id,task_id,tool_name,started_at,finished_at,error FROM tool_calls WHERE agent_id=? ORDER BY started_at DESC LIMIT 50', req.params.id); }));
+
+  // ---------- autonomy policies ----------
+  r.get('/policies', wrap((req) => { requireFounder(req.user); return listPolicies(ctx, { agentId: req.query.agent_id ? String(req.query.agent_id) : null }); }));
+  r.post('/policies', wrap((req) => { requireFounder(req.user); return createPolicy(ctx, req.actor, req.body); }));
+  r.post('/policies/:id/revoke', wrap((req) => { requireFounder(req.user); return revokePolicy(ctx, req.actor, req.params.id, String(req.body?.reason ?? '')); }));
+  r.get('/policies/:id/uses', wrap((req) => { requireFounder(req.user); return all(ctx.db, 'SELECT u.*, t.title FROM policy_uses u LEFT JOIN tasks t ON t.id=u.task_id WHERE u.policy_id=? ORDER BY u.at DESC LIMIT 100', req.params.id); }));
 
   // ---------- tasks ----------
   r.get('/tasks', wrap((req) => {

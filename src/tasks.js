@@ -3,6 +3,7 @@ import { all, get, run, id, json, parse, tx } from './db.js';
 import { audit } from './audit.js';
 import { bad, conflict, forbidden, notFound, userActor, agentActor } from './context.js';
 import { TASK_TRANSITIONS, OPEN_STATUSES, decide, MAX_DELEGATION_DEPTH, MAX_CHILDREN_PER_TASK } from './domain.js';
+import { matchPolicy, recordUse, amountOf } from './policies.js';
 
 export const ApprovalContext = z.object({
   rationale: z.string().min(3), expected_benefit: z.string().min(3), downside: z.string().min(3),
@@ -56,13 +57,27 @@ function route(ctx, actor, task, ap, creatorIsUser) {
   if (!task.tool_name) { transition(ctx, task.id, 'queued', actor, 'manual task'); return; }
   const tool = ctx.tools[task.tool_name];
   const agent = get(ctx.db, 'SELECT * FROM agents WHERE id=?', task.agent_id);
+  const toolInput = parse(task.tool_input_json, {});
   let verdict = decide(agent.autonomy_level, tool.impact);
-  if (verdict === 'allow' && task.approval_required_flag) verdict = 'approve';
+  let policy = null;
+  let policyNote = null;
+  if (task.approval_required_flag) {
+    if (verdict === 'allow') verdict = 'approve';
+    policyNote = 'This task was marked as needing approval, so no policy was considered.';
+  } else if (verdict === 'approve') {
+    const m = matchPolicy(ctx, { agent, tool, input: toolInput, ventureId: task.venture_id });
+    if (m.policy) { policy = m.policy; verdict = 'allow'; policyNote = `Covered by policy "${m.policy.name}".`; }
+    else policyNote = `No policy covered this: ${m.reason}.`;
+  }
   if (verdict === 'deny') {
     transition(ctx, task.id, 'cancelled', actor, `denied: agent autonomy level ${agent.autonomy_level} cannot run ${tool.impact} tool ${tool.name}`);
     throw forbidden(`Agent "${agent.name}" (level ${agent.autonomy_level}) is not permitted to run ${tool.name}`);
   }
-  if (verdict === 'allow') { transition(ctx, task.id, 'queued', actor, `auto-allowed at level ${agent.autonomy_level}`); return; }
+  if (verdict === 'allow') {
+    if (policy) recordUse(ctx, actor, policy, task, amountOf(tool, toolInput) ?? 0);
+    transition(ctx, task.id, 'queued', actor, policy ? `allowed by policy "${policy.name}" (${policy.id})` : `auto-allowed at level ${agent.autonomy_level}`);
+    return;
+  }
   const parsed = ApprovalContext.safeParse(creatorIsUser ? { rationale: 'Instructed directly by the founder.', expected_benefit: 'As specified by the founder.', downside: 'As specified by the founder.', ...ap } : ap ?? {});
   if (!parsed.success) {
     transition(ctx, task.id, 'cancelled', actor, 'approval context missing');
@@ -70,12 +85,12 @@ function route(ctx, actor, task, ap, creatorIsUser) {
   }
   const a = parsed.data;
   const aid = id();
-  run(ctx.db, `INSERT INTO approvals (id,venture_id,task_id,agent_id,action_summary,rationale,expected_benefit,downside,est_cost_cents,currency,payload_json,reversible,evidence_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    aid, task.venture_id, task.id, task.agent_id, tool.describe(parse(task.tool_input_json, {})), a.rationale, a.expected_benefit, a.downside, a.est_cost_cents, a.currency,
-    json({ tool_name: task.tool_name, tool_input: parse(task.tool_input_json, {}), venture_id: task.venture_id }), (a.reversible ?? tool.reversible ?? null) === null ? null : (a.reversible ?? tool.reversible) ? 1 : 0, json(a.evidence), ctx.iso());
+  run(ctx.db, `INSERT INTO approvals (id,venture_id,task_id,agent_id,action_summary,rationale,expected_benefit,downside,est_cost_cents,currency,payload_json,reversible,evidence_json,policy_note,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    aid, task.venture_id, task.id, task.agent_id, tool.describe(toolInput), a.rationale, a.expected_benefit, a.downside, a.est_cost_cents, a.currency,
+    json({ tool_name: task.tool_name, tool_input: toolInput, venture_id: task.venture_id }), (a.reversible ?? tool.reversible ?? null) === null ? null : (a.reversible ?? tool.reversible) ? 1 : 0, json(a.evidence), policyNote, ctx.iso());
   transition(ctx, task.id, 'awaiting_approval', actor, `approval ${aid} requested (${verdict}, ${tool.impact})`);
   audit(ctx, { actor, venture_id: task.venture_id, action: 'approval.requested', entity_type: 'approval', entity_id: aid, detail: { task_id: task.id, tool: tool.name } });
-  notify(ctx, 'approval', `Approval needed: ${tool.describe(parse(task.tool_input_json, {}))}`, task);
+  notify(ctx, 'approval', `Approval needed: ${tool.describe(toolInput)}`, task);
 }
 
 export function createTask(ctx, actor, raw) {

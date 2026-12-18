@@ -14,7 +14,9 @@ export const conflict = (m, e) => new HttpError(409, m, e);
 
 export function createContext({ path = ':memory:', now = () => new Date(), env = process.env } = {}) {
   const db = openDb(path);
-  return { db, now, iso: () => now().toISOString(), env };
+  // iso() reads ctx.now each call, so the clock can be replaced (tests advance it to check expiry).
+  const ctx = { db, now, iso: () => ctx.now().toISOString(), env };
+  return ctx;
 }
 
 export const SYSTEM = { type: 'system', id: 'venture-os' };

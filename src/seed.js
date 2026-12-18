@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { bootstrap } from './app.js';
 import { all, get, run, id, json } from './db.js';
-import { createVenture } from './ventures.js';
+import { createVenture, updateAgent } from './ventures.js';
 import { createTask } from './tasks.js';
 import { addRevenue, addExpense } from './finance.js';
 import { createUser, addMember } from './auth.js';
@@ -12,6 +12,7 @@ import { SYSTEM } from './context.js';
 import { createProduct, setProductStatus, addRequirement, setRequirementStatus, createRoadmapItem, setRoadmapStatus, createRelease, setReleaseStatus, recordDeployment } from './product.js';
 import { addContact, createDeal, moveDeal, noteDeal, closeDeal } from './sales.js';
 import { createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
+import { createPolicy } from './policies.js';
 
 /** Demo data only. Every venture is flagged is_demo and named "[Demo] ...". Figures are generated, not real. */
 export async function seedDemo(ctx) {
@@ -130,6 +131,15 @@ export async function seedDemo(ctx) {
   shift(t2, at(1, 11), null, null);
   shift(t3, at(6, 10), at(6, 12), at(5, 12));
   void markSentByHand;
+
+  // One real level-3 policy, so the Agent Control Room shows what a policy looks like in force.
+  const pmAgent = get(ctx.db, 'SELECT * FROM agents WHERE venture_id=? AND role=?', ventures.trace.id, 'product_manager');
+  if (pmAgent) {
+    updateAgent(ctx, actor, pmAgent.id, { autonomy_level: 3 });
+    createPolicy(ctx, actor, { agent_id: pmAgent.id, tool_name: 'aicompany.submit_brief', name: 'Demo: small build requests',
+      reason: 'Demo policy. Small, budgeted build requests this agent already runs weekly.',
+      max_per_day: 2, max_amount_cents: 50000, max_spend_cents_per_month: 150000, expires_on: addDays(today, 45) });
+  }
 
   const u = createUser(ctx, { email: 'demo.marketing@local', name: 'Demo Marketer', role: 'member' });
   addMember(ctx, SYSTEM, ventures.trace.id, u.user.id, 'marketing');

@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS approvals (
   id TEXT PRIMARY KEY, venture_id TEXT REFERENCES ventures(id), task_id TEXT NOT NULL REFERENCES tasks(id),
   agent_id TEXT, action_summary TEXT NOT NULL, rationale TEXT NOT NULL, expected_benefit TEXT NOT NULL,
   downside TEXT NOT NULL, est_cost_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD',
-  payload_json TEXT NOT NULL, reversible INTEGER, evidence_json TEXT NOT NULL DEFAULT '[]',
+  payload_json TEXT NOT NULL, reversible INTEGER, evidence_json TEXT NOT NULL DEFAULT '[]', policy_note TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','changes_requested')),
   decided_by TEXT, decided_at TEXT, decision_note TEXT, created_at TEXT NOT NULL
 );
@@ -246,6 +246,22 @@ CREATE TABLE IF NOT EXISTS ticket_messages (
   at TEXT NOT NULL, author TEXT NOT NULL CHECK (author IN ('customer','team','agent')), author_id TEXT,
   body TEXT NOT NULL, is_draft INTEGER NOT NULL DEFAULT 0, sent_by_hand_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS policies (
+  id TEXT PRIMARY KEY, venture_id TEXT REFERENCES ventures(id), agent_id TEXT NOT NULL REFERENCES agents(id),
+  tool_name TEXT NOT NULL, name TEXT NOT NULL, reason TEXT NOT NULL,
+  max_per_day INTEGER NOT NULL CHECK (max_per_day > 0),
+  max_amount_cents INTEGER, max_spend_cents_per_month INTEGER, allowed_values_json TEXT,
+  starts_on TEXT NOT NULL, expires_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT, revoked_by TEXT, revoke_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_policies_agent ON policies(agent_id, tool_name, status);
+CREATE TABLE IF NOT EXISTS policy_uses (
+  id TEXT PRIMARY KEY, policy_id TEXT NOT NULL REFERENCES policies(id), task_id TEXT NOT NULL REFERENCES tasks(id),
+  venture_id TEXT REFERENCES ventures(id), at TEXT NOT NULL, amount_cents INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_policy_uses ON policy_uses(policy_id, at);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY, user_id TEXT, venture_id TEXT, kind TEXT NOT NULL, message TEXT NOT NULL,

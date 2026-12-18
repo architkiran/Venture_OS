@@ -128,7 +128,8 @@ export const TOOLS = {
     run() { throw new ToolUnavailable('Email delivery is not implemented. No email was sent.'); },
   }),
   'aicompany.submit_brief': tool({
-    impact: 'external', scope: 'venture', reversible: false, input: z.object({ brief: BriefSchema }),
+    amountOf: (i) => i.budget_cents ?? null,
+    impact: 'external', scope: 'venture', reversible: false, input: z.object({ brief: BriefSchema, budget_cents: z.number().int().min(0).optional() }),
     describe: () => 'Submit build brief to the AI Company',
     async run(ctx, { task, actor }, i) {
       const adapter = adapterFor(ctx, get(ctx.db, `SELECT * FROM integrations WHERE kind='ai_company'`));

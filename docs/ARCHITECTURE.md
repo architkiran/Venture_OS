@@ -12,7 +12,8 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `context.js` | Context object (db, clock, env), typed HTTP errors |
 | `auth.js` | Users, sessions, token hashing, role and capability checks |
 | `audit.js` | Hash-chained audit log, redaction, verification |
-| `domain.js` | Task transition table, autonomy policy, agent role presets |
+| `domain.js` | Task transition table, base autonomy rule, agent role presets |
+| `policies.js` | Level 3 policies: matching, limits, use counters |
 | `tasks.js` | Task creation, routing through policy, transitions, cancel, retry, reassign |
 | `approvals.js` | Approval decisions and their effect on tasks |
 | `runtime.js` | Tick loop, blockers, timeouts, retries, crash recovery |
@@ -39,7 +40,19 @@ Every tool has an impact class. `decide(level, impact)` in `domain.js` returns `
 | external | deny | approve | approve |
 | high | deny | approve | approve |
 
-Level 3 is treated as level 2 until policies exist. Nothing raises a level except a founder request, and each change is audited. Reassigning a task re-runs policy against the new agent, so approval cannot be inherited. A task that names a tool also needs an agent whose allow-list contains that tool.
+Level 3 adds nothing to that table. It is handled after it: when the verdict is `approve`, `route()` looks for an
+active policy covering this agent, this tool, this venture and this exact input. A match turns the verdict into
+`allow` and records the use. No match leaves the verdict alone and writes the reason onto the approval, so the
+founder sees which limit sent it back. An agent at level 3 with no policy in force therefore behaves exactly as
+level 2, which is what the Agent Control Room reports.
+
+A policy carries: runs per day, an optional cap per action, an optional cap per calendar month, optional approved
+values for named input fields, a start date and a required expiry. Three rules keep it from becoming autonomy
+creep. A high-impact tool can never be covered. A policy may run for at most 365 days, so renewing it is a
+deliberate act. Every use is written to `policy_uses` and to the audit log as `policy.applied`.
+
+A tool that commits money declares `amountOf(input)`. Nothing guesses at a field name, and a tool with no amount
+can never satisfy an amount cap. Nothing raises a level except a founder request, and each change is audited. Reassigning a task re-runs policy against the new agent, so approval cannot be inherited. A task that names a tool also needs an agent whose allow-list contains that tool.
 
 Tools never take a venture id as input. They act on the venture of the task, so an agent cannot write outside its scope by choosing a different id.
 
@@ -57,6 +70,7 @@ Venture-owned tables carry `venture_id`. Portfolio scope uses a NULL venture on 
 - Go to market: `contacts` (with `consent_basis`), `deals`, `deal_events`, `tickets`, `ticket_messages` (`is_draft`, `sent_by_hand_at`)
 - Agents and work: `agents`, `tasks`, `task_dependencies`, `task_logs`, `tool_calls`, `model_usage`, `approvals`, `ai_company_jobs`
 - Business: `customers`, `subscriptions`, `revenue_records`, `expense_records`, `fx_rates`
+- Autonomy: `policies`, `policy_uses`
 - Platform: `audit_events`, `integrations`, `notifications`
 
 Not yet modelled from the master prompt: Campaign, Incident, KnowledgeSource, and Permission and Role as rows (roles are fixed in code).
@@ -72,6 +86,10 @@ These rules are what make the records mean something. Each has a test.
 - An outbound contact cannot claim explicit opt-in.
 - A ticket cannot be resolved before a non-customer message has actually been sent. An agent draft is not a reply until a person marks it sent by hand.
 - Weighted pipeline value carries basis estimate, because the probability is a number a person typed.
+- A policy never covers a high-impact tool, never outlives 365 days, and never names a tool the agent does not hold.
+- An expired policy does not renew itself, and revoking one takes effect on the next task.
+- A task explicitly marked as needing approval ignores any matching policy.
+- Raising an autonomy level is audited as `agent.autonomy_changed`, never silently.
 
 ## Security model
 
