@@ -5,6 +5,9 @@ import { summarize } from './finance.js';
 import { generateWeekly, generatePortfolioBriefing, addDays, dayOf } from './reports.js';
 import { createTask, ApprovalContext } from './tasks.js';
 import { BriefSchema, adapterFor, JOB_STATUSES } from './aicompany.js';
+import { addRequirement, createRoadmapItem, releaseFromAiCompany, RequirementInput, RoadmapInput } from './product.js';
+import { noteDeal } from './sales.js';
+import { draftReply } from './support.js';
 
 export class ToolUnavailable extends Error { retryable = false; }
 export class ToolInputError extends Error { retryable = false; }
@@ -99,6 +102,26 @@ export const TOOLS = {
       return { changed: Object.keys(i), previous: before };
     },
   }),
+  'product.propose_requirement': tool({
+    impact: 'draft', scope: 'venture', input: RequirementInput,
+    describe: (i) => `Propose requirement "${i.title}"`,
+    run(ctx, { task, actor }, i) { return addRequirement(ctx, actor, task.venture_id, i, 'agent'); },
+  }),
+  'product.plan_roadmap_item': tool({
+    impact: 'internal_write', scope: 'venture', input: RoadmapInput,
+    describe: (i) => `Plan roadmap item "${i.title}" (${i.horizon})`,
+    run(ctx, { task, actor }, i) { return createRoadmapItem(ctx, actor, task.venture_id, i); },
+  }),
+  'crm.log_deal_event': tool({
+    impact: 'internal_write', scope: 'venture', input: z.object({ deal_id: z.string().min(1), kind: z.enum(['note', 'meeting', 'proposal_sent']).default('note'), note: z.string().min(2).max(2000) }),
+    describe: (i) => `Log ${i.kind} on a deal`,
+    run(ctx, { task, actor }, i) { return noteDeal(ctx, actor, task.venture_id, i.deal_id, i); },
+  }),
+  'support.draft_reply': tool({
+    impact: 'draft', scope: 'venture', input: z.object({ ticket_id: z.string().min(1), body: z.string().min(2).max(8000) }),
+    describe: () => 'Draft a reply to a support ticket',
+    run(ctx, { task, actor }, i) { return draftReply(ctx, actor, task.venture_id, i.ticket_id, { body: i.body }); },
+  }),
   'outreach.send_email': tool({
     impact: 'external', scope: 'venture', reversible: false, input: z.object({ to: z.array(z.string().email()).min(1).max(50), subject: z.string().min(1), body: z.string().min(1) }),
     describe: (i) => `Send email "${i.subject}" to ${i.to.length} recipient(s)`,
@@ -131,9 +154,13 @@ export const TOOLS = {
         const r = await adapter.getStatus(j.external_id, j.poll_count);
         if (!JOB_STATUSES.includes(r.status)) throw new Error(`Unknown AI Company status "${r.status}"`);
         run(ctx.db, 'UPDATE ai_company_jobs SET status=?, handover_json=?, poll_count=poll_count+1, last_polled_at=? WHERE id=?', r.status, r.handover ? json(r.handover) : null, ctx.iso(), j.id);
-        if (r.status === 'deployed') run(ctx.db, `UPDATE ventures SET stage='launch_readiness', status='launch', updated_at=? WHERE id=?`, ctx.iso(), task.venture_id);
+        let release = null;
+        if (r.status === 'deployed') {
+          run(ctx.db, `UPDATE ventures SET stage='launch_readiness', status='launch', updated_at=? WHERE id=?`, ctx.iso(), task.venture_id);
+          release = releaseFromAiCompany(ctx, actor, j, r.handover ?? null);
+        }
         audit(ctx, { actor, venture_id: task.venture_id, action: 'aicompany.status', entity_type: 'ai_company_job', entity_id: j.id, detail: { status: r.status } });
-        updated.push({ job_id: j.id, status: r.status });
+        updated.push({ job_id: j.id, status: r.status, release });
       }
       return { polled: updated.length, jobs: updated };
     },

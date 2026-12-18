@@ -29,6 +29,16 @@ export function buildWeeklyData(ctx, ventureId, endDate) {
   const krs = all(ctx.db, `SELECT title,baseline,target,current,unit,deadline FROM key_results WHERE venture_id=?`, ventureId);
   const next = all(ctx.db, `SELECT id,title,priority,due_at FROM tasks WHERE venture_id=? AND status IN ('queued','planned','awaiting_approval') ORDER BY priority, created_at LIMIT 5`, ventureId);
   const cust = customerCounts(ctx, ventureId, start, endDate);
+  const shipped = all(ctx.db, `SELECT title FROM roadmap_items WHERE venture_id=? AND status='shipped' AND updated_at BETWEEN ? AND ?`, ventureId, lo, hi);
+  const releases = all(ctx.db, `SELECT version,title FROM releases WHERE venture_id=? AND status='released' AND released_at BETWEEN ? AND ?`, ventureId, lo, hi);
+  const dealsWon = all(ctx.db, `SELECT title,amount_cents,currency FROM deals WHERE venture_id=? AND status='won' AND closed_on BETWEEN ? AND ?`, ventureId, start, endDate);
+  const dealsLost = all(ctx.db, `SELECT title,lost_reason FROM deals WHERE venture_id=? AND status='lost' AND closed_on BETWEEN ? AND ?`, ventureId, start, endDate);
+  const openDeals = all(ctx.db, `SELECT amount_cents,currency FROM deals WHERE venture_id=? AND status='open'`, ventureId);
+  const openPipeline = openDeals.reduce((m, d) => { m[d.currency] = (m[d.currency] ?? 0) + d.amount_cents; return m; }, {});
+  const ticketsNew = get(ctx.db, `SELECT COUNT(*) n FROM tickets WHERE venture_id=? AND created_at BETWEEN ? AND ?`, ventureId, lo, hi).n;
+  const ticketsResolved = get(ctx.db, `SELECT COUNT(*) n FROM tickets WHERE venture_id=? AND resolved_at BETWEEN ? AND ?`, ventureId, lo, hi).n;
+  const ticketsWaiting = all(ctx.db, `SELECT id,subject FROM tickets WHERE venture_id=? AND first_response_at IS NULL AND status NOT IN ('resolved','closed')`, ventureId);
+  const unsentDrafts = get(ctx.db, `SELECT COUNT(*) n FROM ticket_messages WHERE venture_id=? AND is_draft=1`, ventureId).n;
   return {
     venture: { id: v.id, name: v.name, stage: v.stage, status: v.status }, period: { start, end: endDate }, prior_period: { start: prevStart, end: prevEnd },
     contains_demo_data: cur.contains_demo_data,
@@ -40,7 +50,9 @@ export function buildWeeklyData(ctx, ventureId, endDate) {
         net_operating_result: metric(cur, 'net_operating_result').value, mrr: metric(cur, 'mrr').value, customers: cust,
         note: cur.record_counts.revenue + cur.record_counts.expenses === 0 ? 'No actual financial records in this period.' : null,
       },
-      working: { source: 'tasks, key_results', completed_tasks: completed, key_results: krs.map((k) => ({ ...k, progress_pct: k.target === k.baseline ? null : +(((k.current - k.baseline) / (k.target - k.baseline)) * 100).toFixed(0) })).filter((k) => k.progress_pct !== null && k.progress_pct > 0) },
+      pipeline: { source: 'deals (amounts typed by people, not revenue)', won: dealsWon, lost: dealsLost, open_value: openPipeline, note: dealsWon.length + dealsLost.length + openDeals.length ? null : 'No deals recorded.' },
+      support: { source: 'tickets, ticket_messages', created: ticketsNew, resolved: ticketsResolved, awaiting_first_reply: ticketsWaiting, unsent_drafts: unsentDrafts, note: ticketsNew + ticketsResolved + ticketsWaiting.length ? null : 'No support activity.' },
+      working: { source: 'tasks, key_results, roadmap_items, releases', shipped, releases, completed_tasks: completed, key_results: krs.map((k) => ({ ...k, progress_pct: k.target === k.baseline ? null : +(((k.current - k.baseline) / (k.target - k.baseline)) * 100).toFixed(0) })).filter((k) => k.progress_pct !== null && k.progress_pct > 0) },
       not_working: { source: 'tasks, approvals', failed_tasks: failed, rejected_approvals: approvalsDecided.filter((a) => a.status === 'rejected') },
       customer_evidence: { source: 'evidence', items: evidence, note: evidence.length ? null : 'No new customer evidence was recorded this period.' },
       risks: { source: 'risks (open)', items: risks, note: risks.length ? null : 'No open risks are registered. That is not evidence of no risk.' },
@@ -57,9 +69,12 @@ export function renderWeeklyMarkdown(d) {
     `# Weekly review: ${d.venture.name}`,
     `Period ${d.period.start} to ${d.period.end}. Stage ${d.venture.stage}, status ${d.venture.status}.${d.contains_demo_data ? ' **Contains demo data.**' : ''}`,
     `## 1. What changed this week?\n${s.what_changed.note ?? list(s.what_changed.items, (i) => `${i.action}: ${i.n}`)}`,
-    `## 2. What measurable outcomes occurred?\n${s.outcomes.note ?? ''}\n- Revenue (actual): ${money(s.outcomes.revenue)}; prior week ${money(s.outcomes.revenue_prior)}\n- Expenses (actual): ${money(s.outcomes.expenses)}\n- Net operating result: ${money(s.outcomes.net_operating_result)}\n- MRR at period end: ${money(s.outcomes.mrr)}\n- Active customers: ${s.outcomes.customers.active}; added this week: ${s.outcomes.customers.added_in_period}`,
-    `## 3. What is working?\n${list(s.working.completed_tasks, (t) => `Completed: ${t.title}`)}\n${list(s.working.key_results, (k) => `KR "${k.title}": ${k.progress_pct}% of the way from baseline to target`)}`,
-    `## 4. What is not working?\n${list(s.not_working.failed_tasks, (t) => `Failed: ${t.title} (${t.error ?? 'no error recorded'})`)}\n${list(s.not_working.rejected_approvals, (a) => `Rejected: ${a.action_summary}`)}`,
+    `## 2. What measurable outcomes occurred?\n${s.outcomes.note ?? ''}\n- Revenue (actual): ${money(s.outcomes.revenue)}; prior week ${money(s.outcomes.revenue_prior)}\n- Expenses (actual): ${money(s.outcomes.expenses)}\n- Net operating result: ${money(s.outcomes.net_operating_result)}\n- MRR at period end: ${money(s.outcomes.mrr)}\n- Active customers: ${s.outcomes.customers.active}; added this week: ${s.outcomes.customers.added_in_period}
+- Deals won: ${s.pipeline.won.length} (${money(s.pipeline.won.reduce((m, d) => ({ ...m, [d.currency]: (m[d.currency] ?? 0) + d.amount_cents }), {}))} entered, not revenue); lost: ${s.pipeline.lost.length}
+- Open pipeline at period end: ${money(s.pipeline.open_value)}
+- Tickets opened: ${s.support.created}; resolved: ${s.support.resolved}; awaiting a first reply: ${s.support.awaiting_first_reply.length}${s.support.unsent_drafts ? `; unsent agent drafts: ${s.support.unsent_drafts}` : ''}`,
+    `## 3. What is working?\n${list(s.working.completed_tasks, (t) => `Completed: ${t.title}`)}\n${list(s.working.shipped, (x) => `Shipped: ${x.title}`)}\n${list(s.working.releases, (r) => `Released: ${r.version} ${r.title}`)}\n${list(s.working.key_results, (k) => `KR "${k.title}": ${k.progress_pct}% of the way from baseline to target`)}`,
+    `## 4. What is not working?\n${list(s.not_working.failed_tasks, (t) => `Failed: ${t.title} (${t.error ?? 'no error recorded'})`)}\n${list(s.not_working.rejected_approvals, (a) => `Rejected: ${a.action_summary}`)}\n${list(s.support.awaiting_first_reply, (t) => `No reply yet: ${t.subject}`)}\n${list(s.pipeline.lost, (d) => `Lost: ${d.title} (${d.lost_reason})`)}`,
     `## 5. What customer evidence was collected?\n${s.customer_evidence.note ?? list(s.customer_evidence.items, (e) => `[${e.kind}, ${e.confidence}] ${e.claim}`)}`,
     `## 6. What are the largest risks?\n${s.risks.note ?? list(s.risks.items, (r) => `[${r.severity}] ${r.title}${r.needs_professional_review ? ' (needs professional review)' : ''}`)}`,
     `## 7. What decisions are required?\n${list(s.decisions_required.items, (a) => a.action_summary)}`,

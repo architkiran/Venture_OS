@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { bootstrap } from './app.js';
-import { get, run, id, json } from './db.js';
+import { all, get, run, id, json } from './db.js';
 import { createVenture } from './ventures.js';
 import { createTask } from './tasks.js';
 import { addRevenue, addExpense } from './finance.js';
@@ -9,6 +9,9 @@ import { addDays, dayOf } from './reports.js';
 import { tick } from './runtime.js';
 import { audit } from './audit.js';
 import { SYSTEM } from './context.js';
+import { createProduct, setProductStatus, addRequirement, setRequirementStatus, createRoadmapItem, setRoadmapStatus, createRelease, setReleaseStatus, recordDeployment } from './product.js';
+import { addContact, createDeal, moveDeal, noteDeal, closeDeal } from './sales.js';
+import { createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
 
 /** Demo data only. Every venture is flagged is_demo and named "[Demo] ...". Figures are generated, not real. */
 export async function seedDemo(ctx) {
@@ -49,7 +52,8 @@ export async function seedDemo(ctx) {
   r(ventures.trace, 'Customer batch data is regulated food-safety data', 'privacy', 'high', 1);
   r(ventures.ledger, 'Single payment processor dependency', 'operational', 'medium');
   r(ventures.route, 'No evidence yet of willingness to pay', 'market', 'high');
-  const ev = (v, claim, kind, conf, note) => run(ctx.db, 'INSERT INTO evidence (id,venture_id,claim,kind,source_note,observed_on,confidence,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)', id(), v.id, claim, kind, note, addDays(today, -3), conf, 'demo', ctx.iso());
+  const ev = (v, claim, kind, conf, note) => { const eid = id(); run(ctx.db, 'INSERT INTO evidence (id,venture_id,claim,kind,source_note,observed_on,confidence,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)', eid, v.id, claim, kind, note, addDays(today, -3), conf, 'demo', ctx.iso()); return eid; };
+  const traceEv = ev(ventures.trace, 'QA leads re-key batch records into spreadsheets before every audit', 'primary', 'medium', 'Demo: 4 interviews');
   ev(ventures.route, 'Couriers re-plan routes by hand every morning', 'primary', 'low', 'Demo: 2 conversations');
   ev(ventures.route, 'Couriers will pay $20/month', 'assumption', 'low', null);
   const oid = id();
@@ -64,6 +68,68 @@ export async function seedDemo(ctx) {
   createTask(ctx, SYSTEM, { venture_id: ventures.ledger.id, title: 'Change venture objective', agent_id: agentOf(ventures.ledger, 'general_manager'), tool_name: 'venture.strategy_change', tool_input: { primary_objective: 'Reduce monthly churn below 2.5%' }, approval: { rationale: 'One churn event this month on a small base.', expected_benefit: 'Sharper retention focus.', downside: 'Distracts from acquisition.', reversible: true, evidence: ['Customer churned this month (demo record)'] } });
   createTask(ctx, actor, { venture_id: ventures.route.id, title: 'Interview 5 independent couriers', description: 'Needs real conversations. No agent can do this.', assigned_user_id: founder.id, priority: 1, due_at: addDays(today, 5) + 'T17:00:00.000Z' });
   await tick(ctx, { max: 10 });
+
+  // product, roadmap and releases (demo)
+  const traceProduct = createProduct(ctx, actor, ventures.trace.id, { name: 'TraceBatch Web', summary: 'Batch records, audit export and supplier lots.' });
+  setRequirementStatus(ctx, actor, ventures.trace.id, (() => { const r = addRequirement(ctx, actor, ventures.trace.id, { product_id: traceProduct.id, title: 'One-click audit export', detail: 'Export a date range of batch records as a signed PDF.', kind: 'functional', priority: 'must', evidence_id: traceEv, acceptance_criteria: 'A QA lead exports 90 days in under a minute.' }).id; return r; })(), 'accepted');
+  const reqLots = addRequirement(ctx, actor, ventures.trace.id, { product_id: traceProduct.id, title: 'Supplier lot linking', detail: 'Link an incoming supplier lot to every batch that used it.', kind: 'functional', priority: 'must', evidence_id: traceEv }).id;
+  setRequirementStatus(ctx, actor, ventures.trace.id, reqLots, 'accepted');
+  const reqSso = addRequirement(ctx, actor, ventures.trace.id, { product_id: traceProduct.id, title: 'Single sign-on', detail: 'Asked for by nobody yet. Kept as a scope decision.', kind: 'non_functional', priority: 'could' }).id;
+  const reqMobile = addRequirement(ctx, actor, ventures.trace.id, { product_id: traceProduct.id, title: 'Offline capture on the factory floor', kind: 'functional', priority: 'should' }).id;
+
+  const shipped = createRoadmapItem(ctx, actor, ventures.trace.id, { product_id: traceProduct.id, title: 'Audit export', detail: 'The reason QA leads said they would pay.', horizon: 'now', requirement_ids: [reqLots] });
+  setRoadmapStatus(ctx, actor, ventures.trace.id, shipped.id, 'planned');
+  setRoadmapStatus(ctx, actor, ventures.trace.id, shipped.id, 'in_build');
+  const rel = createRelease(ctx, actor, ventures.trace.id, { product_id: traceProduct.id, version: 'v0.4.0', title: 'Audit export and supplier lots', notes: 'Demo release. No real software was deployed.' });
+  setReleaseStatus(ctx, actor, ventures.trace.id, rel.id, 'released');
+  recordDeployment(ctx, actor, ventures.trace.id, rel.id, { environment: 'production', status: 'live', url: 'https://demo.invalid/tracebatch', note: 'Demo URL. It does not resolve.' });
+  setRoadmapStatus(ctx, actor, ventures.trace.id, shipped.id, 'shipped', rel.id);
+  createRoadmapItem(ctx, actor, ventures.trace.id, { product_id: traceProduct.id, title: 'Offline capture', horizon: 'next', target_quarter: `${today.slice(0, 4)}-Q${Math.min(4, Math.floor((+today.slice(5, 7) - 1) / 3) + 2)}`, requirement_ids: [reqMobile] });
+  createRoadmapItem(ctx, actor, ventures.trace.id, { product_id: traceProduct.id, title: 'Enterprise sign-in', detail: 'No evidence anyone needs this yet.', horizon: 'later', requirement_ids: [reqSso] });
+
+  setProductStatus(ctx, actor, ventures.trace.id, traceProduct.id, 'live');
+  const ledgerProduct = createProduct(ctx, actor, ventures.ledger.id, { name: 'LedgerLite', summary: 'Invoices and reminders for freelance translators.' });
+  const reqDunning = addRequirement(ctx, actor, ventures.ledger.id, { product_id: ledgerProduct.id, title: 'Automatic payment reminders', kind: 'functional', priority: 'must' }).id;
+  setRequirementStatus(ctx, actor, ventures.ledger.id, reqDunning, 'accepted');
+  const dunning = createRoadmapItem(ctx, actor, ventures.ledger.id, { product_id: ledgerProduct.id, title: 'Payment reminders', detail: 'Aimed at the churn objective.', horizon: 'now', requirement_ids: [reqDunning] });
+  setRoadmapStatus(ctx, actor, ventures.ledger.id, dunning.id, 'planned');
+
+  // pipeline and support (demo)
+  const tv = ventures.trace.id;
+  const contact = (name, company, email, source, basis) => addContact(ctx, actor, tv, { name, company, email: email ?? undefined, source, consent_basis: basis }).id;
+  const c1 = contact('Demo Rhea Patel', 'Demo Kestrel Foods', 'rhea@kestrel.invalid', 'inbound', 'inbound_request');
+  const c2 = contact('Demo Tom Oyelaran', 'Demo Pine & Co', 'tom@pine.invalid', 'referral', 'public_business_contact');
+  const c3 = contact('Demo Ana Ruiz', 'Demo Harbour Bakery', null, 'event', 'none_recorded');
+  const deal = (title, cid, amount, prob, stage, note) => { const d = createDeal(ctx, actor, tv, { title, contact_id: cid ?? undefined, amount_cents: amount, currency: 'USD', probability: prob, expected_close_on: addDays(today, 21), note }); if (stage !== 'new') moveDeal(ctx, actor, tv, d.id, { stage, note: 'Demo progression' }); return d.id; };
+  deal('Demo Kestrel Foods pilot', c1, 240000, 60, 'proposal', 'Asked for audit export after the interview');
+  deal('Demo Pine & Co annual', c2, 480000, 30, 'evaluating', 'Referred by Harvest Co');
+  deal('Demo Harbour Bakery', c3, 120000, 10, 'qualified', 'Met at a trade fair');
+  const dWon = deal('Demo North Mill annual', null, 360000, 80, 'proposal', 'Trial finished');
+  noteDeal(ctx, actor, tv, dWon, { kind: 'proposal_sent', note: 'Demo proposal sent for the annual plan' });
+  closeDeal(ctx, actor, tv, dWon, { outcome: 'won', create_customer: false, closed_on: addDays(today, -4) });
+  const dLost = deal('Demo Orchard Lane', null, 90000, 20, 'evaluating', 'Small site, two staff');
+  closeDeal(ctx, actor, tv, dLost, { outcome: 'lost', reason: 'price', closed_on: addDays(today, -2) });
+
+  const t1 = createTicket(ctx, actor, tv, { subject: 'Demo: audit export times out past 60 days', body: 'The PDF export spins and then fails when I pick a 90 day range.', channel: 'email', priority: 'high' }).id;
+  addMessage(ctx, actor, tv, t1, { body: 'Thanks, we reproduced it with a 90 day range and are looking at the export job.', author: 'team' });
+  const t2 = createTicket(ctx, actor, tv, { subject: 'Demo: how do I add a second QA user?', body: 'I want my colleague to see the batch records too.', channel: 'form', priority: 'normal' }).id;
+  const supportAgent = get(ctx.db, 'SELECT id FROM agents WHERE venture_id=? AND role=?', tv, 'sales');
+  if (supportAgent) { const dr = draftReply(ctx, { type: 'agent', id: supportAgent.id }, tv, t2, { body: 'You can invite a colleague from Settings. This reply is a draft: nothing in this build can send it.' }); void dr; }
+  const t3 = createTicket(ctx, actor, tv, { subject: 'Demo: invoice copy for October', body: 'Could you resend the October invoice?', channel: 'email', priority: 'low' }).id;
+  addMessage(ctx, actor, tv, t3, { body: 'Resent it to the billing address on file.', author: 'team' });
+  setTicketStatus(ctx, actor, tv, t3, { status: 'resolved' });
+  // Backdate the demo tickets so the response-time medians have something real to measure.
+  const at = (daysAgo, hour) => `${addDays(today, -daysAgo)}T${String(hour).padStart(2, '0')}:00:00.000Z`;
+  const shift = (tid, createdAt, replyAt, resolvedAt) => {
+    run(ctx.db, 'UPDATE tickets SET created_at=?, first_response_at=?, resolved_at=?, updated_at=? WHERE id=?', createdAt, replyAt, resolvedAt ?? null, replyAt ?? createdAt, tid);
+    const msgs = all(ctx.db, 'SELECT id FROM ticket_messages WHERE ticket_id=? ORDER BY at', tid);
+    if (msgs[0]) run(ctx.db, 'UPDATE ticket_messages SET at=? WHERE id=?', createdAt, msgs[0].id);
+    if (msgs[1] && replyAt) run(ctx.db, 'UPDATE ticket_messages SET at=? WHERE id=?', replyAt, msgs[1].id);
+  };
+  shift(t1, at(3, 9), at(3, 14), null);
+  shift(t2, at(1, 11), null, null);
+  shift(t3, at(6, 10), at(6, 12), at(5, 12));
+  void markSentByHand;
 
   const u = createUser(ctx, { email: 'demo.marketing@local', name: 'Demo Marketer', role: 'member' });
   addMember(ctx, SYSTEM, ventures.trace.id, u.user.id, 'marketing');

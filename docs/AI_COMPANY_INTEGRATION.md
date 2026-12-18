@@ -7,7 +7,9 @@ Venture OS owns the business. The AI Company owns building software. Venture OS 
 1. The Product Manager agent prepares a brief (`aicompany.submit_brief`, impact `external`).
 2. The task goes to the Approvals inbox with the exact brief. Nothing is sent until the founder approves.
 3. On approval the runtime calls the adapter. The venture moves to stage `build_handoff`, status `building`. A row in `ai_company_jobs` records the external id, the adapter and the approval id.
-4. `aicompany.poll` asks the adapter for status. On `deployed` the venture moves to stage `launch_readiness`, status `launch`, and the handover is stored.
+4. `aicompany.poll` asks the adapter for status. On `deployed` the venture moves to stage `launch_readiness`, status `launch`, the handover is stored, and one release plus one deployment are written in Product and engineering.
+
+The release names the job and the adapter. If the adapter returned a URL, the deployment is marked live at that URL. If it did not, the deployment stays pending and says the adapter reported deployed without a URL. Repeated polls never create a second release for the same job.
 
 ## Brief schema
 

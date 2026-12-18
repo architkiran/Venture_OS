@@ -1,13 +1,13 @@
 import { h, kpi, table, badge, money, moneyMap, ago, label, modal, field, toast, lineChart } from '../ui.js';
 import { get, post, patch } from '../api.js';
 
-const TABS = [['overview', 'Overview'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['customers', 'Customers'], ['finance', 'Finance'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
-const PLANNED = [['marketing', 'Marketing'], ['sales', 'Sales and CRM pipeline'], ['support', 'Support'], ['operations', 'Operations workflows'], ['analytics', 'Analytics']];
+const TABS = [['overview', 'Overview'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['sales', 'Sales pipeline'], ['support', 'Support'], ['customers', 'Customers'], ['finance', 'Finance'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
+const PLANNED = [['marketing', 'Marketing'], ['operations', 'Operations workflows'], ['analytics', 'Analytics']];
 
 export async function workspace({ id, tab }, state) {
   const v = await get(`/ventures/${id}`);
   const body = h('div', null);
-  const view = { overview, strategy, research, product, customers, finance, tasks, agents, documents, reports, activity, settings }[tab];
+  const view = { overview, strategy, research, product, sales, support, customers, finance, tasks, agents, documents, reports, activity, settings }[tab];
   if (view) body.append(await view(v, state));
   else if (PLANNED.some(([k]) => k === tab)) body.append(h('div', { class: 'card' }, h('h2', null, PLANNED.find(([k]) => k === tab)[1]), h('p', { class: 'muted' }, 'Planned. This section has no backend yet, so it is not shown as working. Related work can already be tracked in Tasks and Documents.')));
   else body.append(h('div', { class: 'empty' }, 'Unknown section'));
@@ -79,20 +79,210 @@ function addEvidence(v) {
 }
 
 const BRIEF_TEMPLATE = { product_purpose: '', user_roles: [''], functional_requirements: [''], user_journeys: [], data_model_expectations: '', integrations: [], security_privacy_requirements: '', design_direction: '', acceptance_criteria: [''], testing_requirements: '', deployment_expectations: '' };
+const HORIZONS = [['now', 'Now'], ['next', 'Next'], ['later', 'Later']];
+
 async function product(v) {
-  const [jobs, agents] = await Promise.all([get(`/ventures/${v.id}/ai-company/jobs`), get(`/ventures/${v.id}/agents`)]);
+  const [p, jobs, agents, evidence] = await Promise.all([get(`/ventures/${v.id}/product`), get(`/ventures/${v.id}/ai-company/jobs`), get(`/ventures/${v.id}/agents`), get(`/ventures/${v.id}/evidence`)]);
   const pm = agents.find((a) => a.tools.includes('aicompany.submit_brief') && a.status !== 'retired');
+  const w = v.caps['product.write'];
+  const reqById = Object.fromEntries(p.requirements.map((r) => [r.id, r]));
+  const prod = (pid) => p.products.find((x) => x.id === pid);
+  const released = p.releases.filter((r) => r.status === 'released');
+
+  const card = (it) => h('div', { class: 'tile' },
+    h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start;gap:8px' }, h('strong', null, it.title), badge(it.status === 'shipped' ? 'ok' : it.status === 'dropped' ? 'muted' : it.status === 'in_build' ? 'warn' : '', label(it.status))),
+    it.detail ? h('p', { class: 'small muted' }, it.detail) : null,
+    h('div', { class: 'small muted' }, `${prod(it.product_id)?.name ?? 'No product'}${it.target_quarter ? ` · ${it.target_quarter}` : ''} · ${it.requirement_ids.length} requirement(s)`),
+    it.requirement_ids.length ? h('ul', { class: 'small tight' }, it.requirement_ids.map((rid) => h('li', null, reqById[rid]?.title ?? rid, ' ', h('span', { class: 'muted' }, label(reqById[rid]?.status ?? ''))))) : null,
+    w && it.status !== 'shipped' && it.status !== 'dropped' ? h('div', { class: 'row', style: 'margin-top:8px' },
+      ...nextStatuses(it.status).map((st) => h('button', { class: 'btn small', onclick: () => moveItem(v, it, st, released) }, st === 'in_build' ? 'Start build' : st === 'shipped' ? 'Mark shipped' : label(st)))) : null);
+
   return h('div', { class: 'stack' },
+    p.notes.length ? h('div', { class: 'banner info' }, p.notes.join(' ')) : null,
+    h('div', { class: 'grid g4' },
+      kpi('Products', String(p.products.length), p.products.map((x) => x.name).join(', ') || 'None yet'),
+      kpi('Requirements', String(p.counts.requirements), `${p.counts.accepted} accepted, ${p.counts.built} built`),
+      kpi('Unevidenced', String(p.counts.unevidenced), 'Open requirements with no recorded evidence', { na: p.counts.unevidenced > 0 }),
+      kpi('Releases', String(released.length), `${p.deployments.filter((d) => d.status === 'live').length} live deployment(s)`)),
+
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Products'), w ? h('button', { class: 'btn small', onclick: () => newProduct(v) }, 'New product') : null),
+      table([{ title: 'Product', key: 'name' }, { title: 'Summary', key: 'summary' }, { title: 'Status', render: (x) => badge(x.status === 'live' ? 'ok' : x.status, label(x.status)) },
+        { title: '', render: (x) => w ? h('select', { onchange: async (e) => { await post(`/ventures/${v.id}/products/${x.id}/status`, { status: e.target.value }); rerender(); } }, ['concept', 'building', 'live', 'sunset'].map((st) => h('option', { value: st, selected: st === x.status }, label(st)))) : null }],
+        p.products, { empty: 'No product defined yet. A product holds the requirements, roadmap and releases.' })),
+
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Roadmap'), w && p.products.length ? h('button', { class: 'btn small', onclick: () => newRoadmapItem(v, p) }, 'Add roadmap item') : null),
+      h('p', { class: 'muted small' }, 'An item can only start building once every linked requirement is accepted, and can only be marked shipped against a release.'),
+      p.roadmap.length ? h('div', { class: 'grid g3' }, HORIZONS.map(([k, lbl]) => h('div', { class: 'stack' }, h('h3', { class: 'col-head' }, lbl), ...(p.roadmap.filter((it) => it.horizon === k).map(card)), p.roadmap.some((it) => it.horizon === k) ? null : h('div', { class: 'empty small' }, 'Nothing here')))) : h('div', { class: 'empty' }, 'No roadmap items.')),
+
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Requirements'), w && p.products.length ? h('button', { class: 'btn small', onclick: () => newRequirement(v, p, evidence) }, 'Add requirement') : null),
+      table([{ title: 'Requirement', render: (x) => h('div', null, h('strong', null, x.title), x.detail ? h('div', { class: 'small muted' }, x.detail) : null) },
+        { title: 'Product', render: (x) => prod(x.product_id)?.name ?? '' }, { title: 'Type', render: (x) => label(x.kind) },
+        { title: 'Priority', render: (x) => badge(x.priority === 'must' ? 'warn' : '', x.priority) },
+        { title: 'Evidence', render: (x) => x.evidence_id ? h('span', { title: x.evidence_claim }, badge('ok', label(x.evidence_kind))) : h('span', { class: 'muted small' }, 'None cited') },
+        { title: 'Source', render: (x) => label(x.source) },
+        { title: 'Status', render: (x) => badge(x.status === 'built' ? 'ok' : x.status === 'dropped' ? 'muted' : x.status === 'accepted' ? '' : 'warn', label(x.status)) },
+        { title: '', render: (x) => w ? h('div', { class: 'row' }, ...nextReq(x.status).map((st) => h('button', { class: 'btn small', onclick: async () => { await post(`/ventures/${v.id}/requirements/${x.id}/status`, { status: st }); rerender(); } }, label(st)))) : null }],
+        p.requirements, { empty: 'No requirements. Agents can propose them; they land as proposed, never accepted.' })),
+
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Releases and deployments'), v.caps.manage && p.products.length ? h('button', { class: 'btn small', onclick: () => newRelease(v, p) }, 'New release') : null),
+      p.releases.length ? h('div', { class: 'stack' }, p.releases.map((rel) => h('details', { class: 'tile' },
+        h('summary', null, h('strong', null, `${rel.version} ${rel.title}`), ' ', badge(rel.status === 'released' ? 'ok' : rel.status === 'rolled_back' ? 'warn' : '', label(rel.status)), ' ',
+          h('span', { class: 'muted small' }, rel.ai_company_job_id ? 'from AI Company' : prod(rel.product_id)?.name ?? 'No product')),
+        h('div', { class: 'stack', style: 'margin-top:10px' },
+          rel.notes ? h('p', { class: 'small' }, rel.notes) : null,
+          table([{ title: 'Environment', key: 'environment' }, { title: 'Status', render: (d) => badge(d.status === 'live' ? 'ok' : d.status === 'pending' ? 'warn' : d.status, label(d.status)) },
+            { title: 'URL', render: (d) => d.url ? h('a', { href: d.url, target: '_blank', rel: 'noopener noreferrer' }, d.url) : h('span', { class: 'muted' }, 'None reported') },
+            { title: 'Source', render: (d) => label(d.source) }, { title: 'Note', render: (d) => d.note ?? '' }], p.deployments.filter((d) => d.release_id === rel.id), { empty: 'No deployment recorded.' }),
+          v.caps.manage ? h('div', { class: 'row' },
+            ...nextRelease(rel.status).map((st) => h('button', { class: 'btn small', onclick: async () => { await post(`/ventures/${v.id}/releases/${rel.id}/status`, { status: st }); rerender(); } }, st === 'released' ? 'Mark released' : label(st))),
+            h('button', { class: 'btn small', onclick: () => newDeployment(v, rel) }, 'Record deployment')) : null)))) : h('div', { class: 'empty' }, 'No releases. A deployed AI Company build also creates one here.')),
+
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'AI Company builds'), v.caps['tasks.write'] ? h('button', { class: 'btn small primary', disabled: !pm, onclick: () => submitBrief(v, pm), title: pm ? '' : 'Create a Product Manager agent first' }, 'Prepare build brief') : null),
       h('p', { class: 'muted small' }, 'A brief is sent only after you approve it. Status comes from the connected adapter. The local mock adapter simulates progress and builds nothing.'),
-      table([{ title: 'Adapter', key: 'adapter' }, { title: 'External id', render: (j) => h('span', { class: 'mono' }, j.external_id) }, { title: 'Status', render: (j) => badge(j.status) }, { title: 'Last polled', render: (j) => ago(j.last_polled_at) }, { title: 'Handover', render: (j) => j.handover_json ? JSON.parse(j.handover_json).notes : '' }], jobs, { empty: 'No builds submitted.' }),
-      jobs.some((j) => !['deployed', 'failed'].includes(j.status)) && pm ? h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: async () => { await post('/tasks', { venture_id: v.id, title: 'Poll AI Company build status', agent_id: pm.id, tool_name: 'aicompany.poll' }); toast('Poll queued. It runs on the next tick (up to 2s).'); } }, 'Poll status')) : null),
-    h('div', { class: 'card' }, h('h2', null, 'Roadmap and requirements'), h('p', { class: 'muted' }, 'Planned. Use Documents for requirements and the brief for hand-off until a roadmap model exists.')));
+      table([{ title: 'Adapter', key: 'adapter' }, { title: 'External id', render: (j) => h('span', { class: 'mono' }, j.external_id) }, { title: 'Status', render: (j) => badge(j.status === 'deployed' ? 'ok' : j.status) }, { title: 'Last polled', render: (j) => ago(j.last_polled_at) }, { title: 'Handover', render: (j) => j.handover_json ? JSON.parse(j.handover_json).notes ?? '' : '' }], jobs, { empty: 'No builds submitted.' }),
+      jobs.some((j) => !['deployed', 'failed'].includes(j.status)) && pm ? h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: async () => { await post('/tasks', { venture_id: v.id, title: 'Poll AI Company build status', agent_id: pm.id, tool_name: 'aicompany.poll' }); toast('Poll queued. It runs on the next tick (up to 2s).'); } }, 'Poll status')) : null));
+}
+const nextStatuses = (s) => ({ idea: ['planned', 'dropped'], planned: ['in_build', 'dropped'], in_build: ['shipped', 'planned'], shipped: [], dropped: [] })[s] ?? [];
+const nextReq = (s) => ({ proposed: ['accepted', 'dropped'], accepted: ['built', 'dropped'], built: [], dropped: ['proposed'] })[s] ?? [];
+const nextRelease = (s) => ({ planned: ['building', 'released'], building: ['released'], released: ['rolled_back'], rolled_back: [] })[s] ?? [];
+
+function newProduct(v) {
+  const n = h('input'), s = h('textarea', { placeholder: 'What it is and who it serves' });
+  modal('New product', h('div', null, field('Name', n), field('Summary', s)), [{ label: 'Create', run: async () => { await post(`/ventures/${v.id}/products`, { name: n.value, summary: s.value }); rerender(); } }]);
+}
+function newRequirement(v, p, evidence) {
+  const prod = h('select', null, p.products.map((x) => h('option', { value: x.id }, x.name)));
+  const t = h('input'), d = h('textarea'), k = h('select', null, ['functional', 'non_functional', 'constraint'].map((x) => h('option', { value: x }, label(x))));
+  const pr = h('select', null, ['must', 'should', 'could', 'wont'].map((x) => h('option', { value: x }, x)));
+  const ac = h('textarea', { placeholder: 'How you will know it is done' });
+  const ev = h('select', null, [h('option', { value: '' }, 'None (this is a scope decision, not a validated need)'), ...evidence.map((e) => h('option', { value: e.id }, `${e.kind}: ${e.claim.slice(0, 70)}`))]);
+  modal('Add requirement', h('div', null, field('Product', prod), field('Title', t), field('Detail', d), field('Type', k), field('Priority', pr), field('Acceptance criteria', ac), field('Evidence', ev, 'Link the recorded evidence this requirement rests on, if any.')),
+    [{ label: 'Add', run: async () => { await post(`/ventures/${v.id}/requirements`, { product_id: prod.value, title: t.value, detail: d.value, kind: k.value, priority: pr.value, acceptance_criteria: ac.value || undefined, evidence_id: ev.value || undefined }); rerender(); } }]);
+}
+function newRoadmapItem(v, p) {
+  const prod = h('select', null, p.products.map((x) => h('option', { value: x.id }, x.name)));
+  const t = h('input'), d = h('textarea'), hz = h('select', null, HORIZONS.map(([k, l]) => h('option', { value: k }, l))), q = h('input', { placeholder: '2027-Q1' });
+  const box = h('div', { class: 'stack small', style: 'max-height:180px;overflow:auto' });
+  const draw = () => { box.replaceChildren(...p.requirements.filter((r) => r.product_id === prod.value && r.status !== 'dropped').map((r) => h('label', { class: 'row' }, h('input', { type: 'checkbox', value: r.id, 'data-req': '1' }), `${r.title} (${r.status})`))); if (!box.children.length) box.append(h('span', { class: 'muted' }, 'No requirements for this product yet.')); };
+  prod.onchange = draw; draw();
+  modal('Add roadmap item', h('div', null, field('Product', prod), field('Title', t), field('Detail', d), field('Horizon', hz), field('Target quarter', q), field('Requirements', box)),
+    [{ label: 'Add', run: async () => { const ids = [...box.querySelectorAll('input[data-req]')].filter((x) => x.checked).map((x) => x.value); await post(`/ventures/${v.id}/roadmap`, { product_id: prod.value, title: t.value, detail: d.value, horizon: hz.value, target_quarter: q.value || undefined, requirement_ids: ids }); rerender(); } }]);
+}
+function moveItem(v, it, status, released) {
+  if (status !== 'shipped') return post(`/ventures/${v.id}/roadmap/${it.id}/status`, { status }).then(rerender);
+  if (!released.length) { toast('Mark a release released first. Shipping is recorded against a release.'); return; }
+  const sel = h('select', null, released.map((r) => h('option', { value: r.id }, `${r.version} ${r.title}`)));
+  modal('Mark shipped', h('div', null, h('p', { class: 'muted' }, 'Linked accepted requirements are marked built.'), field('Shipped in release', sel)), [{ label: 'Confirm', run: async () => { await post(`/ventures/${v.id}/roadmap/${it.id}/status`, { status: 'shipped', release_id: sel.value }); rerender(); } }]);
+}
+function newRelease(v, p) {
+  const prod = h('select', null, [h('option', { value: '' }, 'No single product'), ...p.products.map((x) => h('option', { value: x.id }, x.name))]);
+  const ver = h('input', { placeholder: 'v1.2.0' }), t = h('input'), n = h('textarea');
+  modal('New release', h('div', null, field('Product', prod), field('Version', ver), field('Title', t), field('Notes', n)), [{ label: 'Create', run: async () => { await post(`/ventures/${v.id}/releases`, { product_id: prod.value || undefined, version: ver.value, title: t.value, notes: n.value }); rerender(); } }]);
+}
+function newDeployment(v, rel) {
+  const env = h('select', null, ['staging', 'production'].map((x) => h('option', { value: x }, x)));
+  const st = h('select', null, ['pending', 'live', 'failed', 'rolled_back'].map((x) => h('option', { value: x }, label(x))));
+  const url = h('input', { type: 'url', placeholder: 'https://' }), note = h('input');
+  modal(`Record deployment for ${rel.version}`, h('div', null, field('Environment', env), field('Status', st), field('URL', url, 'A live deployment needs the URL it is live at.'), field('Note', note)),
+    [{ label: 'Record', run: async () => { await post(`/ventures/${v.id}/releases/${rel.id}/deployments`, { environment: env.value, status: st.value, url: url.value || undefined, note: note.value || undefined }); rerender(); } }]);
 }
 function submitBrief(v, pm) {
   const ta = h('textarea', { style: 'min-height:260px;font-family:var(--mono);font-size:12px' }, JSON.stringify(BRIEF_TEMPLATE, null, 2));
   const why = h('textarea', { placeholder: 'Why now? Cite the validation evidence.' }), ben = h('input'), down = h('input');
   modal('Prepare build brief', h('div', null, h('p', { class: 'muted' }, 'Creates an approval request. Nothing is sent until you approve it in the Approvals inbox.'), field('Brief (JSON)', ta), field('Rationale', why), field('Expected benefit', ben), field('Downside', down)), [{ label: 'Request approval', run: async () => { let brief; try { brief = JSON.parse(ta.value); } catch { throw new Error('Brief is not valid JSON'); } await post('/tasks', { venture_id: v.id, title: 'Submit build brief to AI Company', agent_id: pm.id, tool_name: 'aicompany.submit_brief', tool_input: { brief }, approval: { rationale: why.value, expected_benefit: ben.value, downside: down.value, reversible: false } }); toast('Approval requested'); location.hash = '#/approvals'; } }]);
+}
+
+const DEAL_STAGES = [['new', 'New'], ['qualified', 'Qualified'], ['evaluating', 'Evaluating'], ['proposal', 'Proposal']];
+async function sales(v) {
+  if (!v.caps['customers.read']) return h('div', { class: 'card muted' }, 'Your role does not include the sales pipeline.');
+  const p = await get(`/ventures/${v.id}/pipeline`);
+  const w = v.caps['sales.write'];
+  const open = p.deals.filter((d) => d.status === 'open');
+  const closed = p.deals.filter((d) => d.status !== 'open');
+  const dealCard = (d) => h('div', { class: 'tile' },
+    h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start;gap:8px' }, h('strong', null, d.title), h('span', { class: 'mono small' }, money(d.amount_cents, d.currency))),
+    h('div', { class: 'small muted' }, [d.contact?.name, d.contact?.company].filter(Boolean).join(', ') || 'No contact linked'),
+    h('div', { class: 'small muted' }, `${d.probability}% typed${d.expected_close_on ? ` · expects ${d.expected_close_on}` : ''}`),
+    w ? h('div', { class: 'row', style: 'margin-top:8px;flex-wrap:wrap' },
+      h('select', { 'aria-label': 'Stage', onchange: async (e) => { await post(`/ventures/${v.id}/deals/${d.id}/stage`, { stage: e.target.value }); rerender(); } }, DEAL_STAGES.map(([k, l]) => h('option', { value: k, selected: k === d.stage }, l))),
+      h('button', { class: 'btn small', onclick: () => logEvent(v, d) }, 'Log'),
+      h('button', { class: 'btn small', onclick: () => closeDeal(v, d) }, 'Close')) : null);
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'banner info' }, p.notes.join(' ')),
+    h('div', { class: 'grid g4' },
+      kpi('Open pipeline', moneyMap(p.open_value.by_currency) || '0', p.open_value.definition, { def: p.open_value.definition }),
+      kpi('Weighted', moneyMap(p.weighted_value.by_currency) || '0', 'Estimate, typed probabilities', { def: p.weighted_value.definition }),
+      kpi('Win rate', p.win_rate_pct == null ? 'Not available' : p.win_rate_pct + '%', p.win_rate_note, { na: p.win_rate_pct == null }),
+      kpi('Won (entered)', moneyMap(p.won_value.by_currency) || '0', 'Not revenue', { def: p.won_value.definition })),
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Pipeline'), w ? h('button', { class: 'btn small primary', onclick: () => newDeal(v, p) }, 'New deal') : null),
+      open.length ? h('div', { class: 'grid g4' }, DEAL_STAGES.map(([k, l]) => h('div', { class: 'stack' },
+        h('h3', { class: 'col-head' }, `${l} (${open.filter((d) => d.stage === k).length})`),
+        ...open.filter((d) => d.stage === k).map(dealCard),
+        open.some((d) => d.stage === k) ? null : h('div', { class: 'empty small' }, 'Empty')))) : h('div', { class: 'empty' }, 'No open deals.')),
+    closed.length ? h('div', { class: 'card' }, h('header', null, h('h2', null, 'Closed deals')),
+      table([{ title: 'Deal', key: 'title' }, { title: 'Outcome', render: (d) => badge(d.status === 'won' ? 'ok' : 'warn', d.status) }, { title: 'Amount', num: true, render: (d) => money(d.amount_cents, d.currency) }, { title: 'Closed', key: 'closed_on' }, { title: 'Reason', render: (d) => d.lost_reason ?? '' }], closed),
+      p.lost_reasons.length ? h('p', { class: 'small muted' }, 'Lost for: ', p.lost_reasons.map((x) => `${x.reason} (${x.count})`).join(', ')) : null) : null,
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Contacts'), w ? h('button', { class: 'btn small', onclick: () => newContact(v) }, 'Add contact') : null),
+      table([{ title: 'Name', key: 'name' }, { title: 'Company', render: (c) => c.company ?? '' }, { title: 'Email', render: (c) => c.email ?? '' }, { title: 'Source', render: (c) => label(c.source) },
+        { title: 'Basis for contact', render: (c) => c.consent_basis === 'none_recorded' ? badge('warn', 'None recorded') : badge('ok', label(c.consent_basis)) }], p.contacts, { empty: 'No contacts.' })));
+}
+function newDeal(v, p) {
+  const t = h('input'), amt = h('input', { type: 'number', step: '0.01', min: '0' }), cur = h('input', { value: v.base_currency, maxlength: 3 }), pr = h('input', { type: 'number', min: 0, max: 100, value: 10 }), dt = h('input', { type: 'date' });
+  const c = h('select', null, [h('option', { value: '' }, 'No contact'), ...p.contacts.map((x) => h('option', { value: x.id }, `${x.name}${x.company ? ` (${x.company})` : ''}`))]);
+  const note = h('input', { placeholder: 'Where this came from' });
+  modal('New deal', h('div', null, field('Title', t), field('Contact', c), field('Amount', amt), field('Currency', cur), field('Probability %', pr, 'Your own estimate. It is labelled as one.'), field('Expected close', dt), field('Opening note', note)),
+    [{ label: 'Create', run: async () => { await post(`/ventures/${v.id}/deals`, { title: t.value, contact_id: c.value || undefined, amount_cents: Math.round(Number(amt.value || 0) * 100), currency: cur.value.toUpperCase(), probability: Number(pr.value || 0), expected_close_on: dt.value || undefined, note: note.value || undefined }); rerender(); } }]);
+}
+function newContact(v) {
+  const n = h('input'), e = h('input', { type: 'email' }), co = h('input'), rt = h('input'), src = h('select', null, ['inbound', 'referral', 'event', 'outbound', 'existing_customer', 'other'].map((x) => h('option', { value: x }, label(x))));
+  const cb = h('select', null, [['inbound_request', 'They contacted us'], ['explicit_opt_in', 'Explicit opt-in'], ['existing_customer', 'Existing customer'], ['public_business_contact', 'Public business contact'], ['none_recorded', 'None recorded']].map(([k, l]) => h('option', { value: k }, l)));
+  modal('Add contact', h('div', null, field('Name', n), field('Email', e), field('Company', co), field('Role', rt), field('Source', src), field('Basis for contacting them', cb, 'Recorded so outreach is never sent on an assumption.')),
+    [{ label: 'Add', run: async () => { await post(`/ventures/${v.id}/contacts`, { name: n.value, email: e.value || undefined, company: co.value || undefined, role_title: rt.value || undefined, source: src.value, consent_basis: cb.value }); rerender(); } }]);
+}
+function logEvent(v, d) {
+  const k = h('select', null, [['note', 'Note'], ['meeting', 'Meeting'], ['proposal_sent', 'Proposal sent']].map(([a, b]) => h('option', { value: a }, b))), n = h('textarea');
+  modal(`Log on ${d.title}`, h('div', null, field('Kind', k), field('What happened', n)), [{ label: 'Save', run: async () => { await post(`/ventures/${v.id}/deals/${d.id}/events`, { kind: k.value, note: n.value }); rerender(); } }]);
+}
+function closeDeal(v, d) {
+  const out = h('select', null, [['won', 'Won'], ['lost', 'Lost']].map(([a, b]) => h('option', { value: a }, b)));
+  const reason = h('textarea', { placeholder: 'Required when lost' }), cust = h('input', { type: 'checkbox', checked: true });
+  modal(`Close ${d.title}`, h('div', null, h('p', { class: 'muted small' }, 'A won deal is not revenue. Record the payment in Finance when it arrives.'), field('Outcome', out), field('Reason', reason), h('label', { class: 'row' }, cust, 'Create a customer record if won')),
+    [{ label: 'Close deal', run: async () => { const r = await post(`/ventures/${v.id}/deals/${d.id}/close`, { outcome: out.value, reason: reason.value || undefined, create_customer: cust.checked }); if (r.note) toast(r.note); rerender(); } }]);
+}
+
+async function support(v) {
+  if (!v.caps['customers.read']) return h('div', { class: 'card muted' }, 'Your role does not include support.');
+  const s = await get(`/ventures/${v.id}/support`);
+  const w = v.caps['support.write'];
+  const nextT = { new: ['open', 'resolved'], open: ['waiting', 'resolved'], waiting: ['open', 'resolved'], resolved: ['open', 'closed'], closed: ['open'] };
+  return h('div', { class: 'stack' },
+    s.notes.length ? h('div', { class: 'banner info' }, s.notes.join(' ')) : null,
+    h('div', { class: 'grid g4' },
+      kpi('Open tickets', String(s.open_count), `${s.counts.new} new, ${s.counts.waiting} waiting`),
+      kpi('Awaiting first reply', String(s.awaiting_first_reply), 'Nobody has answered these yet', { na: s.awaiting_first_reply > 0 }),
+      kpi('Median first reply', s.median_first_response_hours.value == null ? 'Not available' : `${s.median_first_response_hours.value} h`, `Sample of ${s.median_first_response_hours.sample}`, { na: s.median_first_response_hours.value == null, def: s.median_first_response_hours.definition }),
+      kpi('Median resolution', s.median_resolution_hours.value == null ? 'Not available' : `${s.median_resolution_hours.value} h`, `Sample of ${s.median_resolution_hours.sample}`, { na: s.median_resolution_hours.value == null, def: s.median_resolution_hours.definition })),
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Tickets'), w ? h('button', { class: 'btn small primary', onclick: () => newTicket(v) }, 'New ticket') : null),
+      s.tickets.length ? h('div', { class: 'stack' }, s.tickets.map((t) => h('details', { class: 'tile' },
+        h('summary', null, h('strong', null, t.subject), ' ', badge(t.status === 'resolved' || t.status === 'closed' ? 'ok' : t.status === 'new' ? 'warn' : '', label(t.status)), ' ',
+          t.priority === 'urgent' || t.priority === 'high' ? badge('warn', t.priority) : null, ' ',
+          h('span', { class: 'muted small' }, `${label(t.channel)} · ${ago(t.created_at)}${t.messages.some((m) => m.is_draft) ? ' · draft waiting' : ''}`)),
+        h('div', { class: 'stack', style: 'margin-top:10px' },
+          ...t.messages.map((m) => h('div', { class: 'msg ' + m.author }, h('div', { class: 'small muted' }, `${label(m.author)}${m.is_draft ? ' (draft, not sent)' : m.sent_by_hand_at ? ' (sent by hand)' : ''} · ${ago(m.at)}`), h('div', { class: 'pre' }, m.body),
+            m.is_draft && w ? h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: async () => { await navigator.clipboard?.writeText(m.body).catch(() => {}); toast('Copied. Send it from your own mail client.'); } }, 'Copy'), h('button', { class: 'btn small', onclick: async () => { await post(`/ventures/${v.id}/messages/${m.id}/sent-by-hand`, {}); rerender(); } }, 'Mark sent by hand')) : null)),
+          w ? h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => reply(v, t) }, 'Reply'),
+            ...(nextT[t.status] ?? []).map((st) => h('button', { class: 'btn small', onclick: async () => { await post(`/ventures/${v.id}/tickets/${t.id}/status`, { status: st }); rerender(); } }, label(st)))) : null)))) : h('div', { class: 'empty' }, 'No tickets.')));
+}
+function newTicket(v) {
+  const s = h('input'), b = h('textarea', { style: 'min-height:120px' }), ch = h('select', null, ['email', 'form', 'call', 'chat', 'other'].map((x) => h('option', { value: x }, label(x)))), pr = h('select', null, ['low', 'normal', 'high', 'urgent'].map((x) => h('option', { value: x, selected: x === 'normal' }, label(x))));
+  modal('New ticket', h('div', null, h('p', { class: 'muted small' }, 'No inbox is connected. Tickets are entered here.'), field('Subject', s), field('What the customer said', b), field('Channel', ch), field('Priority', pr)),
+    [{ label: 'Create', run: async () => { await post(`/ventures/${v.id}/tickets`, { subject: s.value, body: b.value, channel: ch.value, priority: pr.value }); rerender(); } }]);
+}
+function reply(v, t) {
+  const b = h('textarea', { style: 'min-height:140px' });
+  modal(`Reply to ${t.subject}`, h('div', null, h('p', { class: 'muted small' }, 'This records what you sent. The build cannot send it for you.'), field('Reply', b)),
+    [{ label: 'Record reply', run: async () => { await post(`/ventures/${v.id}/tickets/${t.id}/messages`, { body: b.value, author: 'team' }); rerender(); } }]);
 }
 
 async function customers(v) {

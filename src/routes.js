@@ -11,6 +11,9 @@ import { tick } from './runtime.js';
 import { addRevenue, addExpense, importCsv, summarize, customerCounts, setFxRate, monthlyEquivalent, convert } from './finance.js';
 import { generateWeekly, generatePortfolioBriefing, reportView, addDays, dayOf } from './reports.js';
 import { answer, QUESTIONS } from './intelligence.js';
+import { pipeline, addContact, createDeal, moveDeal, noteDeal, closeDeal, STAGES as DEAL_STAGES, CONSENT_BASES } from './sales.js';
+import { supportOverview, createTicket, addMessage, draftReply, markSentByHand, setTicketStatus } from './support.js';
+import { productOverview, createProduct, setProductStatus, addRequirement, setRequirementStatus, createRoadmapItem, setRoadmapStatus, createRelease, setReleaseStatus, recordDeployment } from './product.js';
 import { INTEGRATION_KINDS } from './app.js';
 import { TOOL_CATALOG } from './tools.js';
 import { AUTONOMY, STAGES, STATUSES, VENTURE_AGENT_ROLES, PORTFOLIO_AGENT_ROLES } from './domain.js';
@@ -174,7 +177,7 @@ export function buildRouter(ctx) {
   r.get('/ventures/:vid', wrap((req) => {
     const v = venture(req);
     return { ...v, unknowns: parse(v.unknowns_json, []), intake: parse(v.intake_json, null), unknowns_json: undefined, intake_json: undefined, my_role: ventureRole(ctx, req.user, v.id),
-      caps: Object.fromEntries(['finance.read', 'finance.write', 'tasks.write', 'evidence.write', 'customers.read', 'customers.write', 'manage'].map((c) => [c, can(ctx, req.user, v.id, c)])) };
+      caps: Object.fromEntries(['finance.read', 'finance.write', 'tasks.write', 'evidence.write', 'product.write', 'sales.write', 'support.write', 'customers.read', 'customers.write', 'manage'].map((c) => [c, can(ctx, req.user, v.id, c)])) };
   }));
   r.patch('/ventures/:vid', wrap((req) => {
     const v = venture(req, 'manage');
@@ -229,6 +232,34 @@ export function buildRouter(ctx) {
   r.patch('/ventures/:vid/key-results/:kid', wrap((req) => { const v = venture(req, 'manage'); const b = z.object({ current: z.number() }).parse(req.body); const k = get(ctx.db, 'SELECT * FROM key_results WHERE id=? AND venture_id=?', req.params.kid, v.id); if (!k) throw notFound('Key result not found'); run(ctx.db, 'UPDATE key_results SET current=?, updated_at=? WHERE id=?', b.current, ctx.iso(), k.id); audit(ctx, { actor: req.actor, venture_id: v.id, action: 'key_result.updated', entity_type: 'key_result', entity_id: k.id, detail: { from: k.current, to: b.current } }); return { ok: true }; }));
   r.patch('/ventures/:vid/documents/:did', wrap((req) => { requireFounder(req.user); const v = venture(req); const b = z.object({ status: z.enum(['draft', 'approved', 'archived']) }).parse(req.body); run(ctx.db, 'UPDATE documents SET status=? WHERE id=? AND venture_id=?', b.status, req.params.did, v.id); audit(ctx, { actor: req.actor, venture_id: v.id, action: `document.${b.status}`, entity_type: 'document', entity_id: req.params.did }); return { ok: true }; }));
   create('documents', 'tasks.write', z.object({ title: z.string().min(1), kind: z.string().min(1), body: z.string().min(1) }), (v, b, req) => { const did = id(); run(ctx.db, 'INSERT INTO documents (id,venture_id,title,kind,body,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)', did, v.id, b.title, b.kind, b.body, 'draft', req.user.id, ctx.iso()); audit(ctx, { actor: req.actor, venture_id: v.id, action: 'document.drafted', entity_type: 'document', entity_id: did }); return { id: did }; });
+
+  // ---------- product and engineering ----------
+  r.get('/ventures/:vid/product', wrap((req) => productOverview(ctx, venture(req).id)));
+  r.post('/ventures/:vid/products', wrap((req) => { const v = venture(req, 'product.write'); return createProduct(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/products/:pid/status', wrap((req) => { const v = venture(req, 'product.write'); const b = z.object({ status: z.enum(['concept', 'building', 'live', 'sunset']) }).parse(req.body); return setProductStatus(ctx, req.actor, v.id, req.params.pid, b.status); }));
+  r.post('/ventures/:vid/requirements', wrap((req) => { const v = venture(req, 'product.write'); return addRequirement(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/requirements/:rid/status', wrap((req) => { const v = venture(req, 'product.write'); const b = z.object({ status: z.enum(['proposed', 'accepted', 'built', 'dropped']) }).parse(req.body); return setRequirementStatus(ctx, req.actor, v.id, req.params.rid, b.status); }));
+  r.post('/ventures/:vid/roadmap', wrap((req) => { const v = venture(req, 'product.write'); return createRoadmapItem(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/roadmap/:iid/status', wrap((req) => { const v = venture(req, 'product.write'); const b = z.object({ status: z.enum(['idea', 'planned', 'in_build', 'shipped', 'dropped']), release_id: z.string().optional() }).parse(req.body); return setRoadmapStatus(ctx, req.actor, v.id, req.params.iid, b.status, b.release_id ?? null); }));
+  r.post('/ventures/:vid/releases', wrap((req) => { const v = venture(req, 'manage'); return createRelease(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/releases/:rid/status', wrap((req) => { const v = venture(req, 'manage'); const b = z.object({ status: z.enum(['planned', 'building', 'released', 'rolled_back']) }).parse(req.body); return setReleaseStatus(ctx, req.actor, v.id, req.params.rid, b.status); }));
+  r.post('/ventures/:vid/releases/:rid/deployments', wrap((req) => { const v = venture(req, 'manage'); return recordDeployment(ctx, req.actor, v.id, req.params.rid, req.body); }));
+
+  // ---------- sales pipeline ----------
+  r.get('/ventures/:vid/pipeline', wrap((req) => pipeline(ctx, venture(req, 'customers.read').id)));
+  r.post('/ventures/:vid/contacts', wrap((req) => { const v = venture(req, 'sales.write'); return addContact(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/deals', wrap((req) => { const v = venture(req, 'sales.write'); return createDeal(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/deals/:did/stage', wrap((req) => { const v = venture(req, 'sales.write'); const b = z.object({ stage: z.enum(DEAL_STAGES), probability: z.number().int().min(0).max(100).optional(), note: z.string().max(500).optional() }).parse(req.body); return moveDeal(ctx, req.actor, v.id, req.params.did, b); }));
+  r.post('/ventures/:vid/deals/:did/events', wrap((req) => { const v = venture(req, 'sales.write'); const b = z.object({ kind: z.enum(['note', 'meeting', 'proposal_sent']).default('note'), note: z.string().min(2).max(2000) }).parse(req.body); return noteDeal(ctx, req.actor, v.id, req.params.did, b); }));
+  r.post('/ventures/:vid/deals/:did/close', wrap((req) => { const v = venture(req, 'sales.write'); const b = z.object({ outcome: z.enum(['won', 'lost']), reason: z.string().max(500).optional(), create_customer: z.boolean().default(false), closed_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.body); return closeDeal(ctx, req.actor, v.id, req.params.did, b); }));
+  r.get('/ventures/:vid/deals/:did/events', wrap((req) => { const v = venture(req, 'customers.read'); return all(ctx.db, 'SELECT * FROM deal_events WHERE deal_id=? AND venture_id=? ORDER BY at', req.params.did, v.id); }));
+
+  // ---------- support ----------
+  r.get('/ventures/:vid/support', wrap((req) => supportOverview(ctx, venture(req, 'customers.read').id)));
+  r.post('/ventures/:vid/tickets', wrap((req) => { const v = venture(req, 'support.write'); return createTicket(ctx, req.actor, v.id, req.body); }));
+  r.post('/ventures/:vid/tickets/:tid/messages', wrap((req) => { const v = venture(req, 'support.write'); return addMessage(ctx, req.actor, v.id, req.params.tid, req.body); }));
+  r.post('/ventures/:vid/tickets/:tid/status', wrap((req) => { const v = venture(req, 'support.write'); const b = z.object({ status: z.enum(['new', 'open', 'waiting', 'resolved', 'closed']).optional(), assigned_user_id: z.string().optional() }).parse(req.body); return setTicketStatus(ctx, req.actor, v.id, req.params.tid, b); }));
+  r.post('/ventures/:vid/messages/:mid/sent-by-hand', wrap((req) => { const v = venture(req, 'support.write'); return markSentByHand(ctx, req.actor, v.id, req.params.mid); }));
 
   // finance
   r.get('/ventures/:vid/finance', wrap((req) => { const v = venture(req, 'finance.read'); const { from, to } = rangeFrom(req.query); return summarize(ctx, v.id, { from, to }); }));
@@ -313,6 +344,10 @@ export function buildRouter(ctx) {
     for (const x of all(ctx.db, `SELECT id,title,venture_id FROM tasks WHERE venture_id IN (${inList}) AND title LIKE ? LIMIT 8`, ...ids, like)) out.push({ type: 'task', id: x.id, label: x.title, venture_id: x.venture_id });
     for (const x of all(ctx.db, `SELECT id,name,venture_id FROM agents WHERE venture_id IN (${inList}) AND name LIKE ? LIMIT 6`, ...ids, like)) out.push({ type: 'agent', id: x.id, label: x.name, venture_id: x.venture_id });
     for (const x of all(ctx.db, `SELECT id,title,venture_id FROM documents WHERE venture_id IN (${inList}) AND title LIKE ? LIMIT 6`, ...ids, like)) out.push({ type: 'document', id: x.id, label: x.title, venture_id: x.venture_id });
+    for (const x of all(ctx.db, `SELECT id,title,venture_id,product_id FROM requirements WHERE venture_id IN (${inList}) AND title LIKE ? LIMIT 6`, ...ids, like)) out.push({ type: 'requirement', id: x.id, label: x.title, venture_id: x.venture_id });
+    for (const x of all(ctx.db, `SELECT id,name,venture_id FROM products WHERE venture_id IN (${inList}) AND name LIKE ? LIMIT 4`, ...ids, like)) out.push({ type: 'product', id: x.id, label: x.name, venture_id: x.venture_id });
+    for (const x of all(ctx.db, `SELECT id,subject,venture_id FROM tickets WHERE venture_id IN (${inList}) AND subject LIKE ? LIMIT 6`, ...ids, like)) if (can(ctx, req.user, x.venture_id, 'customers.read')) out.push({ type: 'ticket', id: x.id, label: x.subject, venture_id: x.venture_id });
+    for (const x of all(ctx.db, `SELECT id,title,venture_id FROM deals WHERE venture_id IN (${inList}) AND title LIKE ? LIMIT 6`, ...ids, like)) if (can(ctx, req.user, x.venture_id, 'customers.read')) out.push({ type: 'deal', id: x.id, label: x.title, venture_id: x.venture_id });
     for (const x of all(ctx.db, `SELECT id,name,venture_id FROM customers WHERE venture_id IN (${inList}) AND name LIKE ? LIMIT 6`, ...ids, like)) if (can(ctx, req.user, x.venture_id, 'customers.read')) out.push({ type: 'customer', id: x.id, label: x.name, venture_id: x.venture_id });
     return out;
   }));

@@ -17,6 +17,9 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `approvals.js` | Approval decisions and their effect on tasks |
 | `runtime.js` | Tick loop, blockers, timeouts, retries, crash recovery |
 | `tools.js` | Typed tool registry (the only things agents can do) |
+| `product.js` | Products, requirements, roadmap, releases, deployments |
+| `sales.js` | Contacts, deals, pipeline arithmetic |
+| `support.js` | Tickets, messages, agent drafts, response times |
 | `finance.js` | Records, CSV import, FX, metric definitions |
 | `reports.js` | Weekly review and portfolio briefing |
 | `intelligence.js` | Fixed portfolio questions |
@@ -50,11 +53,25 @@ Venture-owned tables carry `venture_id`. Portfolio scope uses a NULL venture on 
 
 - Identity: `users`, `sessions`, `venture_members`
 - Portfolio: `ventures` (stage, status, intake answers, unknowns, budgets, demo flag), `objectives`, `key_results`, `experiments`, `evidence`, `risks`, `documents`, `reports`
+- Product: `products`, `requirements` (optional `evidence_id`), `roadmap_items`, `roadmap_requirements`, `releases`, `deployments`
+- Go to market: `contacts` (with `consent_basis`), `deals`, `deal_events`, `tickets`, `ticket_messages` (`is_draft`, `sent_by_hand_at`)
 - Agents and work: `agents`, `tasks`, `task_dependencies`, `task_logs`, `tool_calls`, `model_usage`, `approvals`, `ai_company_jobs`
 - Business: `customers`, `subscriptions`, `revenue_records`, `expense_records`, `fx_rates`
 - Platform: `audit_events`, `integrations`, `notifications`
 
-Not yet modelled from the master prompt: Product, ProductRequirement, RoadmapItem, Release, Deployment, Lead, Contact, Deal, Campaign, SupportTicket, Incident, KnowledgeSource, Permission and Role as rows (roles are fixed in code).
+Not yet modelled from the master prompt: Campaign, Incident, KnowledgeSource, and Permission and Role as rows (roles are fixed in code).
+
+## Invariants the model enforces
+
+These rules are what make the records mean something. Each has a test.
+
+- A requirement is proposed when it is created, whoever created it. An agent cannot accept its own proposal.
+- A roadmap item reaches in_build only when every linked requirement is accepted, and shipped only against a release already marked released. Shipping marks those requirements built.
+- A deployment is live only with the URL it is live at. When the AI Company adapter reports deployed without a URL, the deployment stays pending and says so.
+- Closing a deal writes a pipeline outcome, never a revenue record. A lost deal needs a reason.
+- An outbound contact cannot claim explicit opt-in.
+- A ticket cannot be resolved before a non-customer message has actually been sent. An agent draft is not a reply until a person marks it sent by hand.
+- Weighted pipeline value carries basis estimate, because the probability is a number a person typed.
 
 ## Security model
 

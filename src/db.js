@@ -165,8 +165,88 @@ CREATE TABLE IF NOT EXISTS integrations (
 CREATE TABLE IF NOT EXISTS ai_company_jobs (
   id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), approval_id TEXT, task_id TEXT,
   external_id TEXT NOT NULL, adapter TEXT NOT NULL, brief_json TEXT NOT NULL, status TEXT NOT NULL,
-  handover_json TEXT, poll_count INTEGER NOT NULL DEFAULT 0, last_polled_at TEXT, created_at TEXT NOT NULL
+  handover_json TEXT, product_id TEXT, poll_count INTEGER NOT NULL DEFAULT 0, last_polled_at TEXT, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS products (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), name TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'concept' CHECK (status IN ('concept','building','live','sunset')),
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (venture_id, name)
+);
+CREATE TABLE IF NOT EXISTS requirements (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), product_id TEXT NOT NULL REFERENCES products(id),
+  title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL CHECK (kind IN ('functional','non_functional','constraint')),
+  priority TEXT NOT NULL CHECK (priority IN ('must','should','could','wont')),
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','accepted','built','dropped')),
+  evidence_id TEXT REFERENCES evidence(id), acceptance_criteria TEXT,
+  source TEXT NOT NULL DEFAULT 'founder', created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_req_product ON requirements(product_id, status);
+CREATE TABLE IF NOT EXISTS roadmap_items (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), product_id TEXT NOT NULL REFERENCES products(id),
+  title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+  horizon TEXT NOT NULL CHECK (horizon IN ('now','next','later')),
+  status TEXT NOT NULL DEFAULT 'idea' CHECK (status IN ('idea','planned','in_build','shipped','dropped')),
+  target_quarter TEXT, release_id TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS roadmap_requirements (
+  roadmap_item_id TEXT NOT NULL REFERENCES roadmap_items(id), requirement_id TEXT NOT NULL REFERENCES requirements(id),
+  PRIMARY KEY (roadmap_item_id, requirement_id)
+);
+CREATE TABLE IF NOT EXISTS releases (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), product_id TEXT REFERENCES products(id),
+  version TEXT NOT NULL, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','building','released','rolled_back')),
+  ai_company_job_id TEXT, released_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+  UNIQUE (venture_id, version)
+);
+CREATE TABLE IF NOT EXISTS deployments (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), release_id TEXT NOT NULL REFERENCES releases(id),
+  environment TEXT NOT NULL CHECK (environment IN ('staging','production')),
+  url TEXT, status TEXT NOT NULL CHECK (status IN ('pending','live','failed','rolled_back')),
+  source TEXT NOT NULL DEFAULT 'manual', note TEXT, detail_json TEXT, deployed_at TEXT, created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS contacts (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), name TEXT NOT NULL,
+  email TEXT, phone TEXT, company TEXT, role_title TEXT,
+  source TEXT NOT NULL CHECK (source IN ('inbound','referral','event','outbound','existing_customer','other')),
+  consent_basis TEXT NOT NULL CHECK (consent_basis IN ('explicit_opt_in','existing_customer','inbound_request','public_business_contact','none_recorded')),
+  customer_id TEXT REFERENCES customers(id), notes TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deals (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), contact_id TEXT REFERENCES contacts(id),
+  title TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'new' CHECK (stage IN ('new','qualified','evaluating','proposal','closed')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','won','lost')),
+  amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_cents >= 0), currency TEXT NOT NULL,
+  probability INTEGER NOT NULL DEFAULT 10 CHECK (probability BETWEEN 0 AND 100),
+  expected_close_on TEXT, closed_on TEXT, lost_reason TEXT, customer_id TEXT REFERENCES customers(id),
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deals_venture ON deals(venture_id, status);
+CREATE TABLE IF NOT EXISTS deal_events (
+  id TEXT PRIMARY KEY, deal_id TEXT NOT NULL REFERENCES deals(id), venture_id TEXT NOT NULL REFERENCES ventures(id),
+  at TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('created','stage_change','note','meeting','proposal_sent','won','lost')),
+  note TEXT NOT NULL DEFAULT '', actor_type TEXT NOT NULL, actor_id TEXT
+);
+CREATE TABLE IF NOT EXISTS tickets (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), customer_id TEXT REFERENCES customers(id),
+  contact_id TEXT REFERENCES contacts(id), subject TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('email','form','call','chat','other')),
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high','urgent')),
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','open','waiting','resolved','closed')),
+  assigned_user_id TEXT REFERENCES users(id), first_response_at TEXT, resolved_at TEXT,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_venture ON tickets(venture_id, status);
+CREATE TABLE IF NOT EXISTS ticket_messages (
+  id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL REFERENCES tickets(id), venture_id TEXT NOT NULL REFERENCES ventures(id),
+  at TEXT NOT NULL, author TEXT NOT NULL CHECK (author IN ('customer','team','agent')), author_id TEXT,
+  body TEXT NOT NULL, is_draft INTEGER NOT NULL DEFAULT 0, sent_by_hand_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY, user_id TEXT, venture_id TEXT, kind TEXT NOT NULL, message TEXT NOT NULL,
   entity_type TEXT, entity_id TEXT, read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL

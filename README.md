@@ -16,6 +16,9 @@ This is the first narrow release (MVP) from the master prompt. It is a working a
 - Finance: manual entry, all-or-nothing CSV import, MRR and ARR, gross margin, CAC, churn, per-currency totals and explicit exchange rates. Cash, runway and LTV are shown as unavailable, with the reason.
 - Weekly venture review and portfolio briefing generated from stored records only.
 - Evidence register that separates primary evidence, secondary sources, vendor claims, assumptions and hypotheses.
+- Product and engineering: products, requirements that cite the evidence behind them, a now/next/later roadmap, releases and deployments. A roadmap item cannot start building until every requirement it links is accepted, and cannot be marked shipped except against a release.
+- Sales pipeline: contacts with a recorded basis for contacting them, deals through five stages, win rate and lost reasons. A won deal never writes revenue.
+- Support: tickets with a message thread, a status lifecycle, and measured first-response and resolution medians. Agent replies stay drafts until a person says they sent them.
 - Objectives and key results, experiments (a result needs a measured value), risks, documents.
 - Portfolio Intelligence: eight fixed questions answered from stored data, each saying what is missing.
 - AI Company adapter with a local mock and a generic HTTP adapter. See `docs/AI_COMPANY_INTEGRATION.md`.
@@ -25,10 +28,11 @@ This is the first narrow release (MVP) from the master prompt. It is a working a
 
 These are labelled "planned" in the UI or return a clear "unavailable" error.
 
-- Sending email, campaigns, CRM pipeline, support desk, analytics, payment and accounting connectors. `outreach.send_email` is gated by approval and then fails with "No email was sent."
+- Sending or receiving any message. There is no inbox and no email delivery. `outreach.send_email` is gated by approval and then fails with "No email was sent." Tickets are typed in by hand or created by an agent.
+- Marketing campaigns, operations workflows, product analytics, payment and accounting connectors.
 - A language model planner. Built-in tools are deterministic and cost nothing, so model cost reads zero. The usage and budget plumbing exists and is enforced when something records usage.
 - Autonomy level 3 policies. Level 3 behaves as level 2.
-- Roadmap and release models, file storage, notifications delivery, backups, encryption at rest, export controls.
+- File storage, notification delivery, backups, encryption at rest, export controls.
 - Free-form questions in Portfolio Intelligence.
 
 Agents do not run in the background on their own. A 2 second tick inside the server runs queued tool tasks while the server is up.
