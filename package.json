@@ -1,0 +1,14 @@
+{
+  "name": "venture-os",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Venture OS: operating layer for a portfolio of software businesses",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "seed": "node --no-warnings src/seed.js",
+    "test": "node --no-warnings --test tests/*.test.js"
+  },
+  "dependencies": { "express": "^4.21.0", "zod": "^3.23.0" }
+}

@@ -1,0 +1,38 @@
+import { h, table, badge, ago, modal, field, toast, money } from '../ui.js';
+import { get, post, put } from '../api.js';
+
+export async function settingsPage(params, state) {
+  if (state.me.role !== 'founder') return h('div', { class: 'page' }, h('div', { class: 'card muted' }, 'Settings are founder-only.'));
+  const [ints, costs, users, fx, verify] = await Promise.all([get('/integrations'), get('/costs'), get('/users'), get('/fx'), get('/audit/verify')]);
+  const reload = () => { location.hash = '#/settings?t=' + Date.now(); };
+  const ai = ints.find((i) => i.kind === 'ai_company');
+  return h('div', { class: 'page stack' },
+    h('div', { class: 'page-head' }, h('h1', null, 'Integrations and settings')),
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Integrations'), h('span', { class: 'small muted' }, 'Secrets are never stored here. A credential reference is the name of an environment variable on the server.')),
+      table([{ title: 'Integration', key: 'label' }, { title: 'Status', render: (i) => badge(i.configurable ? (i.mode === 'disconnected' ? 'idle' : 'ok') : '', i.status) }, { title: '', render: (i) => i.configurable ? h('button', { class: 'btn small', onclick: () => configureAi(ai, reload) }, 'Configure') : h('span', { class: 'muted small' }, 'Not available yet') }], ints)),
+    h('div', { class: 'grid g2' },
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Model cost')), costs.note ? h('p', { class: 'muted' }, costs.note) : table([{ title: 'Agent', key: 'k' }, { title: 'Calls', key: 'calls', num: true }, { title: 'Cost', num: true, render: (r) => money(r.cost_cents) }], costs.by_agent), h('p', { class: 'small muted' }, 'Budgets and hard limits are enforced per agent and per venture in the runtime (set on agents and ventures).')),
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Audit chain')), h('p', null, verify.ok ? badge('ok', 'Intact') : badge('bad', `Broken at event ${verify.broken_at_seq}`)), h('p', { class: 'small muted' }, 'Every event stores a hash of the one before it. Edits to history are detectable, not impossible. Export and off-box backups are planned.'), h('a', { class: 'btn', href: '#/activity' }, 'Open activity log'))),
+    h('div', { class: 'grid g2' },
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Users'), h('button', { class: 'btn small', onclick: () => addUser(reload) }, 'Add collaborator')), table([{ title: 'Name', key: 'name' }, { title: 'Email', key: 'email' }, { title: 'Role', key: 'role' }], users), h('p', { class: 'small muted' }, 'Grant venture access from the venture Settings tab or the API (POST /api/ventures/:id/members).')),
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Exchange rates'), h('button', { class: 'btn small', onclick: () => addFx(reload) }, 'Set rate')), table([{ title: 'Pair', render: (r) => `${r.from_currency} to ${r.to_currency}` }, { title: 'Rate', key: 'rate', num: true }, { title: 'As of', key: 'as_of' }, { title: 'Source', key: 'source' }], fx, { empty: 'No rates. Multi-currency totals stay separate until you add one.' }))));
+}
+function configureAi(ai, reload) {
+  const mode = h('select', null, [['disconnected', 'Disconnected'], ['mock', 'Local mock (simulated, builds nothing)'], ['http', 'HTTP adapter']].map(([k, l]) => h('option', { value: k, selected: ai.mode === k }, l)));
+  const url = h('input', { value: ai.config.base_url ?? '', placeholder: 'https://ai-company.example.com' }), ref = h('input', { value: ai.credential_ref ?? '', placeholder: 'AI_COMPANY_TOKEN' });
+  modal('AI Company connection', h('div', null, h('p', { class: 'muted small' }, 'Contract: POST /v1/build-requests and GET /v1/build-requests/:id. See docs/AI_COMPANY_INTEGRATION.md.'), field('Mode', mode), field('Base URL', url, 'https, or http on localhost'), field('Credential reference', ref, 'Name of an environment variable holding the bearer token. Never paste the token.')), [{ label: 'Save', run: async () => { await put('/integrations/ai_company', { mode: mode.value, base_url: url.value || undefined, credential_ref: ref.value || undefined }); toast('Saved'); reload(); } }]);
+}
+function addUser(reload) {
+  const e = h('input', { type: 'email' }), n = h('input');
+  modal('Add collaborator', h('div', null, field('Name', n), field('Email', e)), [{ label: 'Create', run: async (close) => { const r = await post('/users', { name: n.value, email: e.value }); close(); modal('Access token', h('div', null, h('p', null, 'Shown once. Send it to the collaborator over a secure channel.'), h('div', { class: 'pre mono' }, r.token))); reload(); return false; } }]);
+}
+function addFx(reload) {
+  const f = h('input', { maxlength: 3, placeholder: 'EUR' }), t = h('input', { maxlength: 3, placeholder: 'USD' }), r = h('input', { type: 'number', step: '0.0001' }), d = h('input', { type: 'date' }), s = h('input', { placeholder: 'e.g. ECB reference rate' });
+  modal('Exchange rate', h('div', null, field('From', f), field('To', t), field('Rate', r), field('As of', d), field('Source', s)), [{ label: 'Save', run: async () => { await put('/fx', { from: f.value.toUpperCase(), to: t.value.toUpperCase(), rate: Number(r.value), as_of: d.value, source: s.value }); reload(); } }]);
+}
+
+export async function activityPage(params, state) {
+  const rows = await get('/audit' + (state.me.role === 'founder' ? '' : '?venture_id=' + (params.venture_id ?? '')));
+  return h('div', { class: 'page stack' }, h('div', { class: 'page-head' }, h('h1', null, 'Activity log'), h('div', { class: 'muted' }, 'Append-only, hash chained. Secrets are redacted before storage.')),
+    h('div', { class: 'card' }, table([{ title: 'When', render: (a) => h('span', { title: a.at }, ago(a.at)) }, { title: 'Actor', render: (a) => `${a.actor_type}${a.actor_id ? ' ' + a.actor_id.slice(0, 6) : ''}` }, { title: 'Action', key: 'action' }, { title: 'Entity', render: (a) => a.entity_type ? `${a.entity_type} ${a.entity_id?.slice(0, 6) ?? ''}` : '' }, { title: 'Detail', render: (a) => h('span', { class: 'mono' }, JSON.stringify(a.detail).slice(0, 160)) }], rows)));
+}

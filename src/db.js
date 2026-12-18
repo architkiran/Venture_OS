@@ -1,0 +1,207 @@
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+
+export const id = () => randomUUID();
+
+const SCHEMA = `
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('founder','member')),
+  token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ventures (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  industry TEXT, target_customer TEXT, geography TEXT,
+  stage TEXT NOT NULL DEFAULT 'intake' CHECK (stage IN ('intake','research','assessment','validation','specification','build_handoff','launch_readiness','operating')),
+  status TEXT NOT NULL DEFAULT 'research' CHECK (status IN ('research','validation','building','launch','operating','paused','archived')),
+  primary_objective TEXT, base_currency TEXT NOT NULL DEFAULT 'USD',
+  monthly_budget_cents INTEGER NOT NULL DEFAULT 0, max_open_tasks INTEGER NOT NULL DEFAULT 50,
+  intake_json TEXT, unknowns_json TEXT NOT NULL DEFAULT '[]',
+  is_demo INTEGER NOT NULL DEFAULT 0, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS venture_members (
+  venture_id TEXT NOT NULL REFERENCES ventures(id), user_id TEXT NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL CHECK (role IN ('venture_admin','product','marketing','sales','finance_viewer','support')),
+  PRIMARY KEY (venture_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY, venture_id TEXT REFERENCES ventures(id), -- NULL = portfolio scope
+  name TEXT NOT NULL, role TEXT NOT NULL, objective TEXT NOT NULL,
+  autonomy_level INTEGER NOT NULL DEFAULT 1 CHECK (autonomy_level BETWEEN 0 AND 4),
+  status TEXT NOT NULL DEFAULT 'idle' CHECK (status IN ('idle','paused','retired')),
+  tools_json TEXT NOT NULL DEFAULT '[]', monthly_budget_cents INTEGER NOT NULL DEFAULT 0,
+  max_concurrent INTEGER NOT NULL DEFAULT 1, rate_limit_per_hour INTEGER NOT NULL DEFAULT 60,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY, venture_id TEXT REFERENCES ventures(id), parent_task_id TEXT REFERENCES tasks(id),
+  depth INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  agent_id TEXT REFERENCES agents(id), assigned_user_id TEXT REFERENCES users(id),
+  priority INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),
+  status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','planned','awaiting_approval','queued','running','completed','failed','cancelled')),
+  tool_name TEXT, tool_input_json TEXT, output_json TEXT, error TEXT,
+  approval_context_json TEXT, due_at TEXT, source TEXT NOT NULL DEFAULT 'founder',
+  attempt INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 2, timeout_ms INTEGER NOT NULL DEFAULT 15000,
+  idempotency_key TEXT, cost_cents INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+  UNIQUE (venture_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, priority);
+CREATE INDEX IF NOT EXISTS idx_tasks_venture ON tasks(venture_id);
+CREATE TABLE IF NOT EXISTS task_dependencies (
+  task_id TEXT NOT NULL REFERENCES tasks(id), depends_on_id TEXT NOT NULL REFERENCES tasks(id),
+  PRIMARY KEY (task_id, depends_on_id), CHECK (task_id <> depends_on_id)
+);
+CREATE TABLE IF NOT EXISTS task_logs (
+  id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), at TEXT NOT NULL,
+  level TEXT NOT NULL, message TEXT NOT NULL, data_json TEXT
+);
+CREATE TABLE IF NOT EXISTS tool_calls (
+  id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), agent_id TEXT, venture_id TEXT,
+  tool_name TEXT NOT NULL, input_json TEXT NOT NULL, output_json TEXT, error TEXT,
+  started_at TEXT NOT NULL, finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS model_usage (
+  id TEXT PRIMARY KEY, at TEXT NOT NULL, venture_id TEXT, agent_id TEXT, task_id TEXT,
+  provider TEXT NOT NULL, model TEXT NOT NULL, input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0, cost_cents INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY, venture_id TEXT REFERENCES ventures(id), task_id TEXT NOT NULL REFERENCES tasks(id),
+  agent_id TEXT, action_summary TEXT NOT NULL, rationale TEXT NOT NULL, expected_benefit TEXT NOT NULL,
+  downside TEXT NOT NULL, est_cost_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD',
+  payload_json TEXT NOT NULL, reversible INTEGER, evidence_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','changes_requested')),
+  decided_by TEXT, decided_at TEXT, decision_note TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, at TEXT NOT NULL,
+  actor_type TEXT NOT NULL, actor_id TEXT, venture_id TEXT, action TEXT NOT NULL,
+  entity_type TEXT, entity_id TEXT, detail_json TEXT NOT NULL DEFAULT '{}', prev_hash TEXT NOT NULL, hash TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_venture ON audit_events(venture_id, seq);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), name TEXT NOT NULL, email TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('lead','active','churned')),
+  source_experiment_id TEXT, started_at TEXT, churned_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), customer_id TEXT REFERENCES customers(id),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0), currency TEXT NOT NULL,
+  interval TEXT NOT NULL CHECK (interval IN ('month','year')), status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+  started_at TEXT NOT NULL, cancelled_at TEXT, source TEXT NOT NULL DEFAULT 'manual'
+);
+CREATE TABLE IF NOT EXISTS revenue_records (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), customer_id TEXT REFERENCES customers(id),
+  kind TEXT NOT NULL CHECK (kind IN ('recurring','one_time','refund','fee')),
+  amount_cents INTEGER NOT NULL, currency TEXT NOT NULL, occurred_on TEXT NOT NULL,
+  description TEXT, source TEXT NOT NULL DEFAULT 'manual', basis TEXT NOT NULL DEFAULT 'actual' CHECK (basis IN ('actual','estimated','forecast')),
+  is_demo INTEGER NOT NULL DEFAULT 0, created_by TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS expense_records (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id),
+  category TEXT NOT NULL CHECK (category IN ('hosting','ai_models','marketing','software','contractors','payment_fees','other')),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0), currency TEXT NOT NULL, occurred_on TEXT NOT NULL,
+  description TEXT, source TEXT NOT NULL DEFAULT 'manual', basis TEXT NOT NULL DEFAULT 'actual' CHECK (basis IN ('actual','estimated','forecast')),
+  is_demo INTEGER NOT NULL DEFAULT 0, created_by TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fx_rates (
+  from_currency TEXT NOT NULL, to_currency TEXT NOT NULL, rate REAL NOT NULL CHECK (rate > 0),
+  as_of TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY (from_currency, to_currency)
+);
+
+CREATE TABLE IF NOT EXISTS objectives (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), title TEXT NOT NULL, quarter TEXT NOT NULL,
+  owner TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS key_results (
+  id TEXT PRIMARY KEY, objective_id TEXT NOT NULL REFERENCES objectives(id), venture_id TEXT NOT NULL REFERENCES ventures(id),
+  title TEXT NOT NULL, baseline REAL NOT NULL, target REAL NOT NULL, current REAL NOT NULL, unit TEXT,
+  deadline TEXT NOT NULL, measurement_source TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS experiments (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), hypothesis TEXT NOT NULL,
+  target_segment TEXT, intervention TEXT NOT NULL, budget_cents INTEGER NOT NULL DEFAULT 0, duration_days INTEGER,
+  success_metric TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','running','concluded')),
+  result_json TEXT, decision TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS evidence (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), claim TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('primary','secondary','vendor_claim','assumption','hypothesis')),
+  source_url TEXT, source_note TEXT, observed_on TEXT, confidence TEXT NOT NULL CHECK (confidence IN ('low','medium','high')),
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS risks (
+  id TEXT PRIMARY KEY, venture_id TEXT REFERENCES ventures(id), title TEXT NOT NULL, category TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK (severity IN ('low','medium','high','critical')), status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','mitigating','closed')),
+  needs_professional_review INTEGER NOT NULL DEFAULT 0, notes TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS documents (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), title TEXT NOT NULL, kind TEXT NOT NULL,
+  body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','archived')),
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY, venture_id TEXT REFERENCES ventures(id), kind TEXT NOT NULL, period_start TEXT NOT NULL, period_end TEXT NOT NULL,
+  data_json TEXT NOT NULL, markdown TEXT NOT NULL, generated_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS integrations (
+  kind TEXT PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'disconnected', config_json TEXT NOT NULL DEFAULT '{}',
+  credential_ref TEXT, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_company_jobs (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), approval_id TEXT, task_id TEXT,
+  external_id TEXT NOT NULL, adapter TEXT NOT NULL, brief_json TEXT NOT NULL, status TEXT NOT NULL,
+  handover_json TEXT, poll_count INTEGER NOT NULL DEFAULT 0, last_polled_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY, user_id TEXT, venture_id TEXT, kind TEXT NOT NULL, message TEXT NOT NULL,
+  entity_type TEXT, entity_id TEXT, read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+`;
+
+export function openDb(path = ':memory:') {
+  const db = new DatabaseSync(path);
+  db.exec(SCHEMA);
+  return db;
+}
+
+export const all = (db, sql, ...p) => db.prepare(sql).all(...p);
+export const get = (db, sql, ...p) => db.prepare(sql).get(...p);
+export const run = (db, sql, ...p) => db.prepare(sql).run(...p);
+
+const open = new WeakSet();
+export function tx(db, fn) {
+  if (open.has(db)) return fn();
+  open.add(db);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    open.delete(db);
+  }
+}
+
+export const json = (v) => JSON.stringify(v ?? null);
+export const parse = (s, fallback = null) => {
+  if (s == null) return fallback;
+  try { return JSON.parse(s); } catch { return fallback; }
+};

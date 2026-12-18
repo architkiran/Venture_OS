@@ -1,0 +1,110 @@
+import { h, toast, modal, field, label } from './ui.js';
+import { get, post } from './api.js';
+import { commandCentre } from './pages/command.js';
+import { venturesPage } from './pages/ventures.js';
+import { workspace } from './pages/workspace.js';
+import { agentsPage } from './pages/agents.js';
+import { tasksPage } from './pages/tasks.js';
+import { approvalsPage } from './pages/approvals.js';
+import { intelligencePage } from './pages/intelligence.js';
+import { settingsPage, activityPage } from './pages/settings.js';
+
+const state = { me: null, meta: null, pending: 0, timer: null };
+const root = document.getElementById('app');
+
+const NAV = [['/', 'Command Centre'], ['/ventures', 'Ventures'], ['/agents', 'Agent Control Room'], ['/tasks', 'Tasks'], ['/approvals', 'Approvals'], ['/intelligence', 'Intelligence'], ['/activity', 'Activity log'], ['/settings', 'Integrations and settings']];
+
+function route() {
+  const hash = location.hash.replace(/^#/, '') || '/';
+  const parts = hash.split('?')[0].split('/').filter(Boolean);
+  if (!parts.length) return ['/', commandCentre, {}];
+  if (parts[0] === 'v') return ['/ventures', workspace, { id: parts[1], tab: parts[2] ?? 'overview' }];
+  const map = { ventures: venturesPage, agents: agentsPage, tasks: tasksPage, approvals: approvalsPage, intelligence: intelligencePage, settings: settingsPage, activity: activityPage };
+  const q = Object.fromEntries(new URLSearchParams(hash.split('?')[1] ?? ''));
+  return map[parts[0]] ? ['/' + parts[0], map[parts[0]], q] : ['/', commandCentre, {}];
+}
+
+async function loginView() {
+  root.replaceChildren();
+  const input = h('input', { type: 'password', placeholder: 'vos_...', autocomplete: 'off', 'aria-label': 'Access token' });
+  const err = h('div', { class: 'small', style: 'color:var(--bad);min-height:18px' });
+  const go = async () => { try { await post('/auth/login', { token: input.value.trim() }); start(); } catch (e) { err.textContent = e.status === 429 ? 'Too many attempts. Wait a minute.' : 'That token was not recognised.'; } };
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+  root.append(h('div', { class: 'login' }, h('div', { class: 'card stack' },
+    h('div', null, h('h1', null, 'Venture OS'), h('p', { class: 'muted' }, 'Sign in with your access token. The founder token is printed once on first server start.')),
+    field('Access token', input), err, h('button', { class: 'btn primary', onclick: go }, 'Sign in'))));
+  input.focus();
+}
+
+async function refreshBadge() {
+  if (state.me?.role !== 'founder') return;
+  try { const a = await get('/approvals?status=pending', { quiet: true }); state.pending = a.length; const el = document.getElementById('nav-count'); if (el) { el.textContent = a.length; el.style.display = a.length ? '' : 'none'; } } catch { /* ignore */ }
+}
+
+async function render() {
+  const [active, page, params] = route();
+  const content = document.getElementById('content');
+  if (!content) return;
+  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.path === active));
+  document.getElementById('side').classList.remove('open');
+  content.replaceChildren(h('div', { class: 'page muted' }, 'Loading...'));
+  try { const node = await page(params, state); content.replaceChildren(node); } catch (e) {
+    if (e.status === 401) return loginView();
+    content.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'card' }, h('h2', null, e.status === 404 ? 'Not found' : 'Something went wrong'), h('p', { class: 'muted' }, e.message), h('button', { class: 'btn', onclick: render }, 'Retry'))));
+  }
+  refreshBadge();
+}
+
+function searchBox() {
+  const input = h('input', { type: 'search', placeholder: 'Search ventures, tasks, agents, documents, customers', 'aria-label': 'Global search' });
+  const box = h('div', { class: 'results', hidden: true });
+  let timer;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (input.value.trim().length < 2) { box.hidden = true; return; }
+      const rs = await get('/search?q=' + encodeURIComponent(input.value.trim()), { quiet: true }).catch(() => []);
+      box.replaceChildren(...(rs.length ? rs.map((r) => h('a', { href: r.type === 'venture' ? `#/v/${r.id}` : r.type === 'task' ? `#/tasks?open=${r.id}` : r.type === 'agent' ? '#/agents' : `#/v/${r.venture_id}/${r.type === 'document' ? 'documents' : 'customers'}`, onclick: () => { box.hidden = true; input.value = ''; } }, h('span', { class: 'muted small', style: 'width:64px' }, label(r.type)), r.label)) : [h('div', { class: 'empty' }, 'No matches')]));
+      box.hidden = false;
+    }, 200);
+  });
+  document.addEventListener('click', (e) => { if (!box.contains(e.target) && e.target !== input) box.hidden = true; });
+  return h('div', { class: 'search' }, input, box);
+}
+
+async function quickCommand() {
+  const ventures = await get('/ventures');
+  const sel = h('select', null, ventures.filter((v) => v.status !== 'archived').map((v) => h('option', { value: v.id }, v.name)));
+  const text = h('textarea', { placeholder: 'Describe what needs to happen. This becomes a task assigned to you, visible in the venture workspace.' });
+  const prio = h('select', null, [1, 2, 3, 4, 5].map((n) => h('option', { value: n, selected: n === 3 }, `Priority ${n}${n === 1 ? ' (highest)' : ''}`)));
+  modal('Quick command', h('div', null, field('Venture', sel), field('Instruction', text, 'Creates a manual task. Agents only act on tasks that name a tool and pass policy.'), field('Priority', prio)), [{ label: 'Create task', run: async () => {
+    if (!text.value.trim()) throw new Error('Write an instruction first');
+    const t = await post('/tasks', { venture_id: sel.value, title: text.value.trim().slice(0, 120), description: text.value.trim(), priority: Number(prio.value), assigned_user_id: state.me.id });
+    toast('Task created'); location.hash = `#/tasks?open=${t.id}`;
+  } }]);
+}
+
+function shell() {
+  root.replaceChildren(h('div', { class: 'shell' },
+    h('aside', { class: 'side', id: 'side' }, h('div', { class: 'brand' }, 'Venture ', h('span', null, 'OS')),
+      h('nav', { class: 'nav' }, NAV.map(([p, l]) => h('a', { href: '#' + p, 'data-path': p }, l, p === '/approvals' ? h('span', { class: 'count', id: 'nav-count', style: 'display:none' }, '0') : null))),
+      h('div', { class: 'foot' }, h('div', null, state.me.name, ' (', state.me.role, ')'), h('a', { href: '#', onclick: async (e) => { e.preventDefault(); await post('/auth/logout'); state.me = null; loginView(); } }, 'Sign out'))),
+    h('div', { class: 'main' },
+      h('div', { class: 'top' }, h('button', { class: 'btn sidebtn', 'aria-label': 'Menu', onclick: () => document.getElementById('side').classList.toggle('open') }, 'Menu'), searchBox(),
+        h('div', { style: 'flex:1' }),
+        state.me.role === 'founder' ? h('button', { class: 'btn', onclick: () => quickCommand().catch(() => {}) }, 'Quick command  ', h('span', { class: 'muted small' }, 'Ctrl+K')) : null,
+        h('button', { class: 'btn', onclick: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('vos-theme', t); } catch { /* ignore */ } }, 'aria-label': 'Toggle theme' }, 'Theme')),
+      h('div', { id: 'content' }))));
+}
+
+async function start() {
+  try { const me = await get('/me', { quiet: true }); state.me = me.user; state.meta = me; } catch { return loginView(); }
+  shell();
+  render();
+  clearInterval(state.timer);
+  state.timer = setInterval(() => { refreshBadge(); if (document.visibilityState !== 'hidden' && ['', '#/'].includes(location.hash)) render(); }, 15000);
+}
+
+window.addEventListener('hashchange', render);
+window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k' && state.me?.role === 'founder') { e.preventDefault(); quickCommand().catch(() => {}); } });
+start();
