@@ -1,5 +1,5 @@
 import { h, toast, modal, field, label, badge, ago } from './ui.js';
-import { enter, moveMarker, wireDisclosure, settleRows } from './motion.js';
+import { enter, moveMarker, wireDisclosure, settleRows, liftCards } from './motion.js';
 import { get, post } from './api.js';
 import { commandCentre } from './pages/command.js';
 import { venturesPage } from './pages/ventures.js';
@@ -84,6 +84,7 @@ async function render() {
     content.replaceChildren(h('div', { class: 'page stack' }, h('div', { class: 'card' }, h('h2', null, e.status === 404 ? 'Not found' : 'Something went wrong'), h('p', { class: 'note' }, e.message), h('button', { class: 'btn', onclick: render }, 'Try again'))));
   }
   enter(content.firstChild, 'page');
+  liftCards(content);
   wireDisclosure(content);
   settleRows(content);
   refreshBadge();

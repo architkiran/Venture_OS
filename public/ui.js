@@ -17,7 +17,11 @@ export function h(tag, attrs, ...kids) {
 export const money = (cents, cur = 'USD') => cents == null ? 'n/a' : new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(cents / 100);
 export const moneyMap = (m) => { const e = Object.entries(m ?? {}); return e.length ? e.map(([c, v]) => money(v, c)).join(' + ') : 'None recorded'; };
 export const ago = (iso) => { if (!iso) return 'never'; const s = (Date.now() - new Date(iso)) / 1000; if (s < 60) return 'just now'; if (s < 3600) return `${Math.floor(s / 60)}m ago`; if (s < 86400) return `${Math.floor(s / 3600)}h ago`; return `${Math.floor(s / 86400)}d ago`; };
-export const label = (s) => String(s ?? '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+/* Acronyms that a sentence-case pass would otherwise mangle ("ai model"). */
+const ACRONYMS = { ai: 'AI', api: 'API', crm: 'CRM', mrr: 'MRR', qa: 'QA', url: 'URL', id: 'ID' };
+export const label = (s) => String(s ?? '').replace(/_/g, ' ')
+  .replace(/\b[a-z]+\b/g, (w) => ACRONYMS[w] ?? w)
+  .replace(/^./, (c) => c.toUpperCase());
 
 export const EM_RULE = '\u2014';
 

@@ -5,11 +5,18 @@ export async function intelligencePage(params) {
   const [qs, checks] = await Promise.all([get('/intelligence/questions'), get('/checks')]);
   const key = params.q ?? qs[0].key;
   const a = await get(`/intelligence/${key}`);
-  const cols = a.evidence.length ? Object.keys(a.evidence[0]) : [];
+  // Rows need not carry the same keys: a supplier priced by usage has no monthly
+  // figure. Taking the columns from the first row alone would drop whatever only
+  // later rows record, so this is the union, in the order the keys first appear.
+  const cols = [...new Set(a.evidence.flatMap((r) => Object.keys(r)))];
   // Evidence rows carry the server's own column names. Amounts arrive in
   // cents and rates as plain numbers, so both are denominated here rather
   // than printed raw.
-  const head = (c) => label(c.replace(/_cents$/, '').replace(/_pct$/, ' %'));
+  const head = (c) => {
+    const cur = /^monthly_([a-z]{3})_cents$/.exec(c);
+    if (cur) return `Monthly ${cur[1].toUpperCase()}`;
+    return label(c.replace(/_cents$/, '').replace(/_pct$/, ' %'));
+  };
   const numeric = (c) => /_cents$|_pct$|^count$|_count$/.test(c);
   const cell = (v, c, row) => {
     if (v && typeof v === 'object' && v.type) return h('a', { href: v.type === 'venture' ? `#/v/${v.id}` : '#/ventures' }, v.label);
@@ -17,6 +24,8 @@ export async function intelligencePage(params) {
     if (typeof v === 'boolean') return v ? 'Yes' : 'No';
     if (typeof v === 'number' && c.endsWith('_cents')) return money(v, row.currency ?? 'USD');
     if (typeof v === 'number' && c.endsWith('_pct')) return `${v.toFixed(1)}%`;
+    // A bare snake_case token is one of the system's own enum values, not prose.
+    if (typeof v === 'string' && /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(v)) return label(v);
     return String(v);
   };
   return h('div', { class: 'page stack' },

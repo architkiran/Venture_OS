@@ -14,6 +14,7 @@ import { generateWeekly, generatePortfolioBriefing, reportView, addDays, dayOf }
 import { answer, QUESTIONS } from './intelligence.js';
 import { runChecks } from './checks.js';
 import { growthReview } from './growth.js';
+import { createVendor, updateVendor, listVendors, vendorView } from './vendors.js';
 import { incidentsOverview, openIncident, addIncidentUpdate, setIncidentStatus, SEVERITIES } from './incidents.js';
 import { knowledgeOverview, addSource, citeSource } from './knowledge.js';
 import { demoDataSummary, removeDemoData } from './demo.js';
@@ -342,6 +343,15 @@ export function buildRouter(ctx) {
   r.get('/agents/:id/calls', wrap((req) => { requireFounder(req.user); return all(ctx.db, 'SELECT id,task_id,tool_name,started_at,finished_at,error FROM tool_calls WHERE agent_id=? ORDER BY started_at DESC LIMIT 50', req.params.id); }));
 
   // ---------- operations workflows ----------
+  r.get('/ventures/:vid/vendors', wrap((req) => listVendors(ctx, venture(req, 'finance.read').id)));
+  r.post('/ventures/:vid/vendors', wrap((req) => { const v = venture(req, 'finance.write'); return createVendor(ctx, req.actor, v.id, req.body); }));
+  r.patch('/ventures/:vid/vendors/:id', wrap((req) => {
+    const v = venture(req, 'finance.write');
+    const existing = vendorView(ctx, req.params.id);
+    if (!existing || existing.venture_id !== v.id) throw notFound('Supplier not found');
+    return updateVendor(ctx, req.actor, req.params.id, req.body);
+  }));
+
   r.get('/ventures/:vid/workflows', wrap((req) => workflowsOverview(ctx, venture(req).id)));
   r.post('/ventures/:vid/workflows', wrap((req) => { const v = venture(req, 'manage'); return createWorkflow(ctx, req.actor, v.id, req.body); }));
   r.patch('/ventures/:vid/workflows/:wid', wrap((req) => { const v = venture(req, 'manage'); return updateWorkflow(ctx, req.actor, v.id, req.params.wid, req.body); }));

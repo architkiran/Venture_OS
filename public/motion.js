@@ -2,8 +2,9 @@
   Motion, kept deliberately small.
 
   Animation here answers something a person did: a page arrived, a dialog opened, a figure changed.
-  There are no entrance animations on cards and no hover transitions beyond what CSS already does,
-  because those read as decoration rather than information.
+  Cards are the exception, and only on arrival: when a page is a set of raised surfaces, lifting them
+  in quick sequence says how many there are before any of them is read. 26ms apart and capped, so it
+  reads as one movement rather than a queue.
 
   The engine is Motion (motion.dev), which is Framer Motion's animation engine without React. It is
   vendored into public/vendor/ because the content security policy allows scripts from this origin only.
@@ -33,6 +34,23 @@ export function leave(el, done) {
   if (!el) { done?.(); return; }
   if (reduced()) { el.remove(); done?.(); return; }
   animate(el, { opacity: 0, y: 4 }, { duration: 0.12, ease: EASE }).finished.then(() => { el.remove(); done?.(); });
+}
+
+/**
+ * Cards lift onto the page in sequence. Only the first screenful is staggered, and only the
+ * outermost cards, so a page of nested surfaces still arrives as one gesture.
+ */
+export function liftCards(container) {
+  if (!container || reduced()) return;
+  const cards = [...container.querySelectorAll('.card, .figure')]
+    .filter((c) => !c.parentElement.closest('.card'))
+    .slice(0, 10);
+  if (cards.length < 2) return;
+  animate(
+    cards,
+    { opacity: [0, 1], y: [10, 0] },
+    { duration: 0.32, delay: stagger(0.026), ease: [0.22, 0.61, 0.36, 1] },
+  );
 }
 
 /** Rows of a long table settle in sequence, which shows how much arrived. Capped so it never drags. */

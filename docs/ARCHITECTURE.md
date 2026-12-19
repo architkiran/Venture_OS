@@ -30,6 +30,7 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `export.js` | JSON and CSV export, with CSV formula defusing |
 | `demo.js` | Counting and removing demo data |
 | `growth.js` | Cross-venture acquisition comparison |
+| `vendors.js` | Per-venture tools and subscriptions, and the suppliers bought by more than one venture |
 | `incidents.js` | Incidents, timeline, measured response times |
 | `knowledge.js` | Knowledge sources and evidence citations |
 | `files.js` | Upload storage, checksums, safe serving |
@@ -152,49 +153,51 @@ per page, `public/styles.css` the whole stylesheet.
 
 ### The rules the design follows
 
-Every rule here exists to keep the interface honest about what the data is.
+Elevation is the organising idea, and every rule below exists to keep the
+interface honest about what the data is.
 
-- **A figure is a figure, not a card.** Numbers sit in a `.figure` block under a
-  hairline, with the label beneath and the basis beneath that. There are no
-  boxes, shadows or rounded corners anywhere: a card implies a container that
-  the data does not have.
-- **A number that cannot be computed shows an em rule, never a zero or a
-  "n/a".** `kpi()` converts the string `Not available` into `—` and keeps the
-  reason in the line below, so an absent measurement never reads as a measured
-  nought.
+- **Three steps of shadow and no more** (`--sh-1`, `--sh-2`, `--sh-3`), so
+  "raised" always means the same thing. The background recedes, a card sits on
+  it, and anything you can act on lifts a little further when you reach for it.
+- **A card inside a card does not lift again.** A `.tile` is inset rather than
+  raised, and a `.figure` inside a `.card` loses its own surface, so nesting
+  reads as one level down rather than two surfaces fighting.
+- **A number that cannot be computed shows an em rule, never a zero.**
+  `kpi()` turns the string `Not available` into an em rule and keeps the reason
+  in the line below, so an absent measurement never reads as a measured nought.
 - **Where a figure needs qualification it gets a superscript and a numbered
-  note**, printed under the block it belongs to, the way a table in a report is
-  footnoted. `figures()` and `notes()` keep one numbering sequence across the
-  page.
-- **Explanatory prose is set in the serif** (`.note`), data and controls in the
-  grotesque. The reader can tell at a glance what the system measured from what
-  the system is telling them.
+  note**, printed under the block it belongs to. `figures()` and `notes()` keep
+  one numbering sequence running down the page. The notes sit on the page
+  rather than on a surface of their own, so they never compete with the figures
+  they qualify.
+- **Colour means something.** `--verified` for what the system can stand behind,
+  `--attention` for what a person has to look at, `--alarm` for what has gone
+  wrong, `--primary` for what you can act on. Nothing else is coloured.
 - **Type is a system stack only.** The Content-Security-Policy is
-  `default-src 'self'`, so no webfont is fetched: Helvetica Neue and Iowan Old
-  Style on macOS, with Arial and Charter behind them.
-- **One accent each way.** `--verified` (green) marks something the system can
-  stand behind, `--attention` (red) something a person has to look at. Nothing
-  else is coloured, so colour always means something.
-- **A strict grid.** An 8px unit, a 24px gutter, a 48px margin and a 13.5rem
-  rail. Figures sit on a four-column grid that halves at 960px.
+  `default-src 'self'`, so no webfont is fetched: SF Pro on macOS, Segoe UI on
+  Windows, with Inter and Helvetica behind them.
+- **The grid is an 8px unit**, a 16px gutter and a 15rem rail, with the figure
+  grid halving at 960px and again on a phone.
 
 ### Motion
 
 `motion` (motion.dev) is Framer Motion's animation engine without React. It is
 tree-shaken with esbuild into `public/vendor/motion.js` (82 KB, committed) so
 the page loads one file and the CSP stays closed. `public/motion.js` wraps it
-in the only four movements the interface makes:
+in the only movements the interface makes:
 
-- `enter`/`leave` for a page swap: 0.22s, a 6px rise, no fade on text.
-- `settleRows` to stagger a table's rows in by 18ms each, so a list reads as
-  arriving rather than appearing.
-- `moveMarker` to slide the rule beside the current nav item.
-- `replaceValue` when a figure changes under a filter, so the eye follows it.
+- `enter`/`leave` for a page swap: 0.22s, a 6px rise.
+- `liftCards` to lift the first screenful of cards in at 26ms apart, so a page
+  says how many surfaces it has before any one of them is read.
+- `settleRows` to stagger a table's rows in by 18ms each.
+- `moveMarker` for the rail, and `replaceValue` when a figure changes under a
+  filter, so the eye is told which number moved.
 
 Motion answers an action. Nothing animates on its own, nothing loops, and
 nothing fades in on scroll. `reduced()` reads `prefers-reduced-motion` and every
 helper returns immediately when it is set; the stylesheet also clamps every
-duration, so a page swap under that setting is instant and fully opaque.
+duration and disables the hover lift, so a page swap under that setting is
+instant and fully opaque.
 
 ## Metrics
 

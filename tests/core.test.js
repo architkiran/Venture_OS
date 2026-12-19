@@ -293,7 +293,7 @@ test('portfolio overview and intelligence use stored data and say what is missin
   assert.ok(q.missing_data.length > 0);
   assert.match(q.answer, /Not enough data/);
   const cap = (await t.f('GET', '/intelligence/shared_capabilities')).data;
-  assert.match(cap.answer, /Not answerable/);
+  assert.match(cap.answer, /No supplier records exist yet/, 'with nothing recorded it says so rather than answering none');
   assert.equal((await t.f('GET', '/intelligence/nonsense')).status, 404);
 });
 

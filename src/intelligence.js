@@ -1,6 +1,10 @@
 import { all, get } from './db.js';
 import { summarize } from './finance.js';
 import { addDays, dayOf } from './reports.js';
+import { sharedCapabilities } from './vendors.js';
+
+/** Cents to a readable amount, for a sentence rather than a column. */
+const fmt = (cents, currency) => `${(cents / 100).toLocaleString('en-US', { style: 'currency', currency, maximumFractionDigits: 0 })}`;
 
 const link = (type, id, label) => ({ type, id, label });
 const pctChange = (a, b) => (b > 0 ? +(((a - b) / b) * 100).toFixed(1) : null);
@@ -102,7 +106,19 @@ export function answer(ctx, key, ventureIds, endDate = dayOf(ctx.iso())) {
     return out(rows.length ? `${rows.length} open risks; most severe: "${rows[0].risk.label}" (${rows[0].severity}).` : 'No open risks are registered. That is not evidence of no risk.', rows);
   }
   if (key === 'shared_capabilities') {
-    return out('Not answerable from current data. The system does not yet track which capabilities are duplicated across ventures.', [], ['Needs per-venture tool and vendor inventories (planned).']);
+    const s = sharedCapabilities(ctx, ventureIds);
+    if (!s.compared) return out('No supplier records exist yet, so nothing can be compared.', [], s.notes);
+    if (!s.rows.length) return out(`No supplier appears in more than one venture, across ${s.compared} record(s).`, [], s.notes);
+    const money = Object.entries(s.totals_by_currency).map(([c, v]) => fmt(v, c)).join(' + ');
+    const rows = s.rows.map((r) => ({
+      supplier: r.supplier,
+      category: r.category,
+      ventures: r.ventures.join(', '),
+      venture_count: r.venture_count,
+      ...Object.fromEntries(Object.entries(r.recorded_monthly_by_currency).map(([c, v]) => [`monthly_${c.toLowerCase()}_cents`, v])),
+      no_monthly_figure: r.records_without_a_monthly_figure,
+    }));
+    return out(`${s.rows.length} supplier(s) are paid for by more than one venture${money ? `, ${money} a month recorded against them` : ''}.`, rows, s.notes);
   }
   return null;
 }

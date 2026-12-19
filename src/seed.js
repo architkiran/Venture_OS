@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { bootstrap } from './app.js';
 import { all, get, run, id, json } from './db.js';
 import { createVenture, updateAgent } from './ventures.js';
+import { createVendor } from './vendors.js';
 import { createTask } from './tasks.js';
 import { addRevenue, addExpense } from './finance.js';
 import { createUser, addMember } from './auth.js';
@@ -174,6 +175,25 @@ export async function seedDemo(ctx) {
 
   const u = createUser(ctx, { email: 'demo.marketing@local', name: 'Demo Marketer', role: 'member' });
   run(ctx.db, 'UPDATE users SET is_demo=1 WHERE id=?', u.user.id);
+  // Suppliers. Three of these are bought by more than one venture, which is
+  // what makes the portfolio's shared-capability question answerable.
+  const supplier = (v, name, category, billing, cents, extra = {}) => {
+    const r = createVendor(ctx, actor, v.id, { name, category, billing, ...(cents == null ? {} : { cost_cents: cents, currency: 'USD' }), ...extra });
+    run(ctx.db, 'UPDATE vendors SET is_demo=1 WHERE id=?', r.id);
+    return r;
+  };
+  supplier(ventures.trace, 'Stripe', 'payments', 'usage', null, { purpose: 'Demo: subscription billing' });
+  supplier(ventures.trace, 'Vercel', 'hosting', 'monthly', 2000, { purpose: 'Demo: app hosting' });
+  supplier(ventures.trace, 'Anthropic', 'ai_model', 'usage', null, { purpose: 'Demo: agent model calls' });
+  supplier(ventures.trace, 'Linear', 'other', 'monthly', 1600, { purpose: 'Demo: issue tracking' });
+  supplier(ventures.ledger, 'Stripe', 'payments', 'usage', null, { purpose: 'Demo: card payments' });
+  supplier(ventures.ledger, 'Vercel', 'hosting', 'monthly', 2000, { purpose: 'Demo: marketing site' });
+  supplier(ventures.ledger, 'Anthropic', 'ai_model', 'usage', null, { purpose: 'Demo: agent model calls' });
+  supplier(ventures.ledger, 'Xero', 'accounting', 'annual', 42000, { purpose: 'Demo: bookkeeping' });
+  supplier(ventures.route, 'Anthropic', 'ai_model', 'usage', null, { purpose: 'Demo: agent model calls' });
+  supplier(ventures.route, 'Mapbox', 'data', 'monthly', 9900, { purpose: 'Demo: route geometry' });
+  supplier(ventures.route, 'Vercel', 'hosting', 'monthly', 2000, { purpose: 'Demo: pilot app' });
+
   addMember(ctx, SYSTEM, ventures.trace.id, u.user.id, 'marketing');
   audit(ctx, { actor: SYSTEM, action: 'seed.demo', detail: { ventures: 3 } });
   run(ctx.db, 'INSERT OR REPLACE INTO integrations (kind, mode, config_json, updated_at) VALUES (?,?,?,?)', 'ai_company', 'mock', json({ base_url: null }), ctx.iso());

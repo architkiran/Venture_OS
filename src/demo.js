@@ -20,6 +20,7 @@ const TABLES = [
   ['deals', `venture_id IN (:v)`],
   ['contacts', `venture_id IN (:v)`],
   ['campaigns', `venture_id IN (:v)`],
+  ['vendors', `venture_id IN (:v) OR is_demo=1`],
   ['deployments', `venture_id IN (:v)`],
   ['releases', `venture_id IN (:v)`],
   ['roadmap_requirements', `roadmap_item_id IN (SELECT id FROM roadmap_items WHERE venture_id IN (:v))`],

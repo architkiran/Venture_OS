@@ -28,13 +28,14 @@ This is the first narrow release (MVP) from the master prompt. It is a working a
 - File storage: uploads attached to a venture or a document, checksummed, stored under their row id rather than the name they arrived with. Anything that is not an image, a PDF or plain text is served as a download, so nothing uploaded can run on this origin.
 - A Growth Director, the fifth portfolio agent, comparing acquisition channels and cost per won deal across ventures, within one currency at a time.
 - Operations: automatic backups every 24 hours, retention periods you set per record type, a CSRF token on cookie-authenticated writes, a founder-only metrics endpoint, and one structured JSON log line per request.
+- Tools and subscriptions, recorded per venture, which is what lets the portfolio answer which suppliers are bought more than once. Suppliers are matched by name across ventures, usage-priced and free tools carry no monthly figure and stay out of the totals, and the answer reports recorded spend as exposure rather than claiming a saving, because what a single contract would cost is not in this system.
 - Data checks: fifteen reconciliation checks that look for contradictions and stale states across every record, such as money in a currency with no exchange rate, a customer who churned before they started, an active subscription with no payment in 45 days, a must-have requirement citing no evidence, or an agent at level 3 with no policy in force. Each one says what it means and what to do, changes nothing, and reports itself as passed when it finds nothing, so silence always means it ran.
 - Export: a JSON copy of everything you can see, including the venture history and whether the audit chain verified at the time, plus CSV for revenue and expenses. No password hash, session token or credential value is included.
 - Demo data removal: one founder action that deletes every demo venture and row, counted per table beforehand, leaving your own records untouched. The audit log keeps its record of the demo data, because removing entries would break the hash chain.
 - Objectives and key results, experiments (a result needs a measured value), risks, documents.
-- Portfolio Intelligence: eight fixed questions answered from stored data, each saying what is missing. The attention ranking counts unanswered tickets, deals closing soon and stuck workflow runs alongside approvals, failed tasks and risks, and shows every term of the score.
+- Portfolio Intelligence: eight fixed questions answered from stored data, each saying what is missing, and each naming how many records it compared. The attention ranking counts unanswered tickets, deals closing soon and stuck workflow runs alongside approvals, failed tasks and risks, and shows every term of the score.
 - AI Company adapter with a local mock and a generic HTTP adapter. See `docs/AI_COMPANY_INTEGRATION.md`.
-- Light and dark themes, responsive layout, global search, quick command (Ctrl+K).
+- Light and dark themes, responsive layout, global search, quick command (Ctrl+K). The interface is built on three steps of elevation; motion answers an action and is disabled entirely under `prefers-reduced-motion`.
 
 ## What is not built
 

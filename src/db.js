@@ -287,6 +287,21 @@ CREATE TABLE IF NOT EXISTS workflow_run_steps (
   task_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY (run_id, step_id)
 );
 
+CREATE TABLE IF NOT EXISTS vendors (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id),
+  name TEXT NOT NULL, normalized_name TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('ai_model','hosting','data','analytics','payments','crm','support','email','storage','design','security','accounting','other')),
+  purpose TEXT NOT NULL DEFAULT '',
+  billing TEXT NOT NULL CHECK (billing IN ('monthly','annual','usage','free')),
+  cost_cents INTEGER, currency TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','trial','cancelled')),
+  renews_on TEXT, owner_user_id TEXT REFERENCES users(id),
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (venture_id, normalized_name)
+);
+CREATE INDEX IF NOT EXISTS vendors_norm ON vendors (normalized_name);
+
 CREATE TABLE IF NOT EXISTS campaigns (
   id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id), name TEXT NOT NULL,
   objective TEXT NOT NULL DEFAULT '',

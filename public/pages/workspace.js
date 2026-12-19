@@ -443,7 +443,10 @@ function reply(v, t) {
 
 const CADENCE_LABELS = [['manual', 'Manual only'], ['weekly', 'Weekly'], ['fortnightly', 'Fortnightly'], ['monthly', 'Monthly']];
 async function operations(v) {
-  const [w, agents, members] = await Promise.all([get(`/ventures/${v.id}/workflows`), get(`/ventures/${v.id}/agents`), get(`/ventures/${v.id}/members`).catch(() => [])]);
+  const [w, agents, members, vend] = await Promise.all([
+    get(`/ventures/${v.id}/workflows`), get(`/ventures/${v.id}/agents`), get(`/ventures/${v.id}/members`).catch(() => []),
+    v.caps['finance.read'] ? get(`/ventures/${v.id}/vendors`) : Promise.resolve(null),
+  ]);
   const canEdit = v.caps.manage, canRun = v.caps['tasks.write'];
   const runBadge = (r) => badge(r.status === 'completed' ? 'ok' : r.status === 'incomplete' ? 'warn' : '', label(r.status));
   return h('div', { class: 'stack' },
@@ -466,7 +469,68 @@ async function operations(v) {
             canRun && wf.status === 'active' ? h('button', { class: 'btn small primary', onclick: async () => { try { const r = await post(`/ventures/${v.id}/workflows/${wf.id}/runs`, {}); toast(`Started ${r.task_ids.length} task(s)`); } catch (e) { toast(e.message); } rerender(); } }, 'Run now') : null,
             canEdit && wf.cadence !== 'manual' ? h('button', { class: 'btn small', onclick: async () => { await patch(`/ventures/${v.id}/workflows/${wf.id}`, { auto_start: !wf.auto_start }); rerender(); } }, wf.auto_start ? 'Stop starting itself' : 'Let it start itself') : null,
             canEdit ? h('button', { class: 'btn small', onclick: async () => { await patch(`/ventures/${v.id}/workflows/${wf.id}`, { status: wf.status === 'active' ? 'archived' : 'active' }); rerender(); } }, wf.status === 'active' ? 'Archive' : 'Reactivate') : null)))))
-        : h('div', { class: 'empty' }, 'No workflows. A workflow is a checklist whose steps become real tasks, in order.')));
+        : h('div', { class: 'empty' }, 'No workflows. A workflow is a checklist whose steps become real tasks, in order.')),
+    vend ? vendorsCard(v, vend) : null);
+}
+
+const VENDOR_CATEGORIES = ['ai_model', 'hosting', 'data', 'analytics', 'payments', 'crm', 'support', 'email', 'storage', 'design', 'security', 'accounting', 'other'];
+const VENDOR_BILLING = ['monthly', 'annual', 'usage', 'free'];
+
+/**
+ * What this venture pays for. The portfolio reads these records to answer which
+ * suppliers are bought twice, so the card says plainly that the list is only
+ * what people entered.
+ */
+function vendorsCard(v, vend) {
+  const canEdit = v.caps['finance.write'];
+  const totals = Object.entries(vend.recorded_monthly_by_currency);
+  return h('div', { class: 'card' },
+    h('header', null, h('h2', null, 'Tools and subscriptions'),
+      canEdit ? h('button', { class: 'btn small primary', onclick: () => newVendor(v) }, 'Add supplier') : null),
+    totals.length
+      ? h('p', { class: 'note' }, 'Recorded monthly: ', totals.map(([c, cents]) => money(cents, c)).join(' + '), '.')
+      : null,
+    vend.vendors.length
+      ? table([
+        { title: 'Supplier', render: (r) => h('span', null, h('strong', null, r.name), r.purpose ? h('div', { class: 'muted small' }, r.purpose) : null) },
+        { title: 'Category', render: (r) => label(r.category) },
+        { title: 'Billing', render: (r) => label(r.billing) },
+        { title: 'Monthly', num: true, render: (r) => (r.monthly_cents == null ? h('span', { class: 'na-rule', title: r.billing === 'usage' ? 'Usage-priced, so there is no fixed monthly figure' : r.billing === 'free' ? 'No cost recorded' : 'No cost entered' }, '\u2014') : money(r.monthly_cents, r.currency)) },
+        { title: 'Renews', render: (r) => r.renews_on ?? h('span', { class: 'na-rule' }, '\u2014') },
+        { title: 'Status', render: (r) => badge(r.status === 'active' ? 'ok' : r.status === 'trial' ? 'warn' : 'muted', label(r.status)) },
+        { title: '', render: (r) => (canEdit && r.status !== 'cancelled'
+          ? h('button', { class: 'btn small', onclick: async () => { await patch(`/ventures/${v.id}/vendors/${r.id}`, { status: 'cancelled' }); rerender(); } }, 'Mark cancelled')
+          : null) },
+      ], vend.vendors)
+      : h('div', { class: 'empty' }, 'Nothing recorded. The portfolio cannot tell which tools are bought twice until these are filled in.'),
+    h('ul', { class: 'notes' }, vend.notes.map((n, i) => h('li', null, h('span', { class: 'marker' }, String(i + 1)), n))));
+}
+
+function newVendor(v) {
+  const name = h('input', { placeholder: 'Stripe' });
+  const purpose = h('input', { placeholder: 'What it is used for' });
+  const category = h('select', null, VENDOR_CATEGORIES.map((c) => h('option', { value: c }, label(c))));
+  const billing = h('select', null, VENDOR_BILLING.map((b) => h('option', { value: b }, label(b))));
+  const cost = h('input', { type: 'number', min: '0', step: '0.01', placeholder: 'Leave empty if not known' });
+  const currency = h('input', { value: v.currency ?? 'USD', maxlength: '3' });
+  const renews = h('input', { type: 'date' });
+  modal('Add a supplier', h('div', null,
+    field('Name', name, 'Spell it the same way in every venture, or the portfolio will not see it as the same supplier.'),
+    field('What it does', purpose),
+    field('Category', category),
+    field('Billing', billing, 'Usage-priced and free tools carry no monthly figure and are left out of totals.'),
+    field('Cost', cost, 'Per month, or per year if billing is annual.'),
+    field('Currency', currency),
+    field('Renews on', renews)),
+  [{ label: 'Add', run: async () => {
+    const amount = cost.value === '' ? undefined : Math.round(Number(cost.value) * 100);
+    await post(`/ventures/${v.id}/vendors`, {
+      name: name.value.trim(), purpose: purpose.value.trim() || undefined, category: category.value, billing: billing.value,
+      cost_cents: amount, currency: amount == null ? undefined : currency.value.trim().toUpperCase(),
+      renews_on: renews.value || undefined,
+    });
+    toast('Supplier added'); rerender();
+  } }]);
 }
 function newWorkflow(v, agents, members) {
   const name = h('input'), desc = h('textarea');
