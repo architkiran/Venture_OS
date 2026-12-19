@@ -44,7 +44,7 @@ export function kpi(labelText, value, sub, { def, na, mark, small } = {}) {
       mark ? h('sup', null, String(mark)) : null),
     h('div', { class: 'label' }, labelText),
     sub ? h('div', { class: 'sub' }, sub) : null,
-    def && !mark ? h('div', { class: 'sub' }, def) : null);
+    def && !mark && def !== sub ? h('div', { class: 'sub' }, def) : null);
 }
 
 /** The numbered notes that sit under a block of figures. */
