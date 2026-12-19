@@ -2,7 +2,7 @@
 
 ## Stack
 
-Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES modules (no framework, no build). One process. The choice is deliberate: the smallest thing that runs end to end, with the database access and policy code in a few small modules that can move behind another store later.
+Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES modules (no framework, no build), with `motion` bundled once into `public/vendor/motion.js` for the four movements described under Interface. One process. The choice is deliberate: the smallest thing that runs end to end, with the database access and policy code in a few small modules that can move behind another store later.
 
 ## Modules (`src/`)
 
@@ -143,6 +143,58 @@ These rules are what make the records mean something. Each has a test.
 - Known limits: the audit chain detects edits but an attacker with database write access can rebuild it. SQLite is not encrypted at rest. There is no CSRF token beyond SameSite and Origin checks. There is no HTTPS termination. Treat this as a local or single-tenant deployment behind a TLS proxy.
 - Encryption at rest is not implemented: `node:sqlite` has no SQLCipher, so the database file is plain. `docs/DEPLOYMENT.md` says to encrypt the volume, which covers the database, the uploaded files and the backups together.
 - Export is the manual substitute for backups. It records whether the chain verified when it was taken, so two exports can be compared to see whether history was rewritten between them.
+
+## Interface
+
+The front end is vanilla ES modules with no build step. `public/app.js` is the
+shell and router, `public/ui.js` the primitives, `public/pages/*.js` one module
+per page, `public/styles.css` the whole stylesheet.
+
+### The rules the design follows
+
+Every rule here exists to keep the interface honest about what the data is.
+
+- **A figure is a figure, not a card.** Numbers sit in a `.figure` block under a
+  hairline, with the label beneath and the basis beneath that. There are no
+  boxes, shadows or rounded corners anywhere: a card implies a container that
+  the data does not have.
+- **A number that cannot be computed shows an em rule, never a zero or a
+  "n/a".** `kpi()` converts the string `Not available` into `—` and keeps the
+  reason in the line below, so an absent measurement never reads as a measured
+  nought.
+- **Where a figure needs qualification it gets a superscript and a numbered
+  note**, printed under the block it belongs to, the way a table in a report is
+  footnoted. `figures()` and `notes()` keep one numbering sequence across the
+  page.
+- **Explanatory prose is set in the serif** (`.note`), data and controls in the
+  grotesque. The reader can tell at a glance what the system measured from what
+  the system is telling them.
+- **Type is a system stack only.** The Content-Security-Policy is
+  `default-src 'self'`, so no webfont is fetched: Helvetica Neue and Iowan Old
+  Style on macOS, with Arial and Charter behind them.
+- **One accent each way.** `--verified` (green) marks something the system can
+  stand behind, `--attention` (red) something a person has to look at. Nothing
+  else is coloured, so colour always means something.
+- **A strict grid.** An 8px unit, a 24px gutter, a 48px margin and a 13.5rem
+  rail. Figures sit on a four-column grid that halves at 960px.
+
+### Motion
+
+`motion` (motion.dev) is Framer Motion's animation engine without React. It is
+tree-shaken with esbuild into `public/vendor/motion.js` (82 KB, committed) so
+the page loads one file and the CSP stays closed. `public/motion.js` wraps it
+in the only four movements the interface makes:
+
+- `enter`/`leave` for a page swap: 0.22s, a 6px rise, no fade on text.
+- `settleRows` to stagger a table's rows in by 18ms each, so a list reads as
+  arriving rather than appearing.
+- `moveMarker` to slide the rule beside the current nav item.
+- `replaceValue` when a figure changes under a filter, so the eye follows it.
+
+Motion answers an action. Nothing animates on its own, nothing loops, and
+nothing fades in on scroll. `reduced()` reads `prefers-reduced-motion` and every
+helper returns immediately when it is set; the stylesheet also clamps every
+duration, so a page swap under that setting is instant and fully opaque.
 
 ## Metrics
 

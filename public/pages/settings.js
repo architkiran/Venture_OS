@@ -8,22 +8,23 @@ export async function settingsPage(params, state) {
   const ai = ints.find((i) => i.kind === 'ai_company');
   return h('div', { class: 'page stack' },
     h('div', { class: 'page-head' }, h('h1', null, 'Integrations and settings')),
-    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Integrations'), h('span', { class: 'small muted' }, 'Secrets are never stored here. A credential reference is the name of an environment variable on the server.')),
-      table([{ title: 'Integration', key: 'label' }, { title: 'Status', render: (i) => badge(i.configurable ? (i.mode === 'disconnected' ? 'idle' : 'ok') : '', i.status) }, { title: '', render: (i) => i.configurable ? h('button', { class: 'btn small', onclick: () => configureAi(ai, reload) }, 'Configure') : h('span', { class: 'muted small' }, 'Not available yet') }], ints)),
+    h('div', { class: 'card' }, h('header', null, h('h2', null, 'Integrations')),
+      h('p', { class: 'note' }, 'Secrets are never stored here. A credential reference is the name of an environment variable on the server.'),
+      table([{ title: 'Integration', key: 'label' }, { title: 'Status', render: (i) => badge(i.configurable ? (i.mode === 'disconnected' ? 'idle' : 'ok') : '', i.status) }, { title: '', render: (i) => i.configurable ? h('button', { class: 'btn small', onclick: () => configureAi(ai, reload) }, 'Configure') : h('span', { class: 'na-rule', title: 'No adapter is built yet' }, '\u2014') }], ints)),
     h('div', { class: 'grid g2' },
-      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Model cost')), costs.note ? h('p', { class: 'muted' }, costs.note) : table([{ title: 'Agent', key: 'k' }, { title: 'Calls', key: 'calls', num: true }, { title: 'Cost', num: true, render: (r) => money(r.cost_cents) }], costs.by_agent), h('p', { class: 'small muted' }, 'Budgets and hard limits are enforced per agent and per venture in the runtime (set on agents and ventures).')),
-      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Audit chain')), h('p', null, verify.ok ? badge('ok', 'Intact') : badge('bad', `Broken at event ${verify.broken_at_seq}`)), h('p', { class: 'small muted' }, 'Every event stores a hash of the one before it. Edits to history are detectable, not impossible. Automatic off-box backups are still planned; export below is the manual equivalent.'), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/activity' }, 'Open activity log'), h('button', { class: 'btn', onclick: () => downloadExport() }, 'Export everything')))),
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Model cost')), costs.note ? h('p', { class: 'muted' }, costs.note) : table([{ title: 'Agent', key: 'k' }, { title: 'Calls', key: 'calls', num: true }, { title: 'Cost', num: true, render: (r) => money(r.cost_cents) }], costs.by_agent), h('p', { class: 'note' }, 'Budgets and hard limits are enforced per agent and per venture in the runtime (set on agents and ventures).')),
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Audit chain')), h('p', null, verify.ok ? badge('ok', 'Intact') : badge('bad', `Broken at event ${verify.broken_at_seq}`)), h('p', { class: 'note' }, 'Every event stores a hash of the one before it. Edits to history are detectable, not impossible. Automatic off-box backups are still planned; export below is the manual equivalent.'), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/activity' }, 'Open activity log'), h('button', { class: 'btn', onclick: () => downloadExport() }, 'Export everything')))),
     h('div', { class: 'grid g2' },
-      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Users'), h('button', { class: 'btn small', onclick: () => addUser(reload) }, 'Add collaborator')), table([{ title: 'Name', key: 'name' }, { title: 'Email', key: 'email' }, { title: 'Role', key: 'role' }], users), h('p', { class: 'small muted' }, 'Grant venture access from the venture Settings tab or the API (POST /api/ventures/:id/members).')),
+      h('div', { class: 'card' }, h('header', null, h('h2', null, 'Users'), h('button', { class: 'btn small', onclick: () => addUser(reload) }, 'Add collaborator')), table([{ title: 'Name', key: 'name' }, { title: 'Email', key: 'email' }, { title: 'Role', key: 'role' }], users), h('p', { class: 'note' }, 'Grant venture access from the venture Settings tab or the API (POST /api/ventures/:id/members).')),
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Backups'), h('button', { class: 'btn small', onclick: async () => { const b = await post('/ops/backups', {}); toast(`Wrote ${(b.size_bytes / 1024).toFixed(0)} KB`); reload(); } }, 'Back up now')),
         backups.stale ? h('div', { class: 'banner warn' }, `The last backup was ${backups.hours_since_last} hours ago.`) : null,
-        h('p', { class: 'small muted' }, backups.note),
+        h('p', { class: 'note' }, backups.note),
         h('p', { class: 'small mono' }, backups.directory),
         table([{ title: 'Taken', render: (b) => ago(b.created_at) }, { title: 'Size', num: true, render: (b) => `${(b.size_bytes / 1024).toFixed(0)} KB` }, { title: 'Ventures', key: 'ventures', num: true },
           { title: 'Chain', render: (b) => b.chain_verified ? badge('ok', 'verified') : badge('bad', 'not verified') }], backups.backups.slice(0, 6), { empty: 'None yet. One is written automatically every 24 hours while the server runs.' })),
 
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Retention')),
-        h('p', { class: 'small muted' }, retention.note),
+        h('p', { class: 'note' }, retention.note),
         table([{ title: 'Records', render: (p) => h('div', null, h('strong', null, p.label), h('div', { class: 'small muted' }, p.note)) },
           { title: 'Rows', key: 'rows', num: true },
           { title: 'Keep for', render: (p) => h('select', { 'aria-label': `Retention for ${p.label}`, onchange: async (e) => { await put('/ops/retention', { kind: p.kind, keep_days: e.target.value ? Number(e.target.value) : null }); reload(); } },
@@ -41,14 +42,14 @@ export async function settingsPage(params, state) {
           h('div', null, h('div', { class: 'small muted' }, 'Tool errors, 24h'), h('strong', { class: metrics.tool_errors_24h ? 'warn-text' : '' }, String(metrics.tool_errors_24h))),
           h('div', null, h('div', { class: 'small muted' }, 'Stored files'), h('strong', null, `${(metrics.files_bytes / 1048576).toFixed(1)} MB`)),
           h('div', null, h('div', { class: 'small muted' }, 'Policy uses, 24h'), h('strong', null, String(metrics.policy_uses_24h)))),
-        h('p', { class: 'small muted' }, 'One structured JSON line per request goes to standard output for whatever collects it. Nothing is sent anywhere.')),
+        h('p', { class: 'note' }, 'One structured JSON line per request goes to standard output for whatever collects it. Nothing is sent anywhere.')),
 
       h('div', { class: 'card' }, h('header', null, h('h2', null, 'Demo data')),
         demo.present
           ? h('div', { class: 'stack' },
             h('p', null, `${demo.demo_ventures.length} demo venture(s) and ${demo.total_rows} row(s) across ${demo.tables.length} table(s).`),
-            h('p', { class: 'small muted' }, demo.note),
-            h('p', { class: 'small muted' }, demo.keeps),
+            h('p', { class: 'note' }, demo.note),
+            h('p', { class: 'note' }, demo.keeps),
             h('details', null, h('summary', { class: 'small' }, 'What would be removed'),
               table([{ title: 'Table', key: 'table' }, { title: 'Rows', key: 'rows', num: true }], demo.tables)),
             h('button', { class: 'btn danger', onclick: () => removeDemo(demo, reload) }, 'Remove all demo data'))
@@ -67,8 +68,8 @@ function removeDemo(demo, reload) {
   const names = demo.demo_ventures.map((v) => v.name).join(', ');
   modal('Remove all demo data', h('div', null,
     h('p', null, `This deletes ${names} and every record belonging to them, ${demo.total_rows} row(s) in all.`),
-    h('p', { class: 'small muted' }, demo.note),
-    h('p', { class: 'small muted' }, demo.keeps),
+    h('p', { class: 'note' }, demo.note),
+    h('p', { class: 'note' }, demo.keeps),
     h('p', { class: 'small' }, 'It cannot be undone.')),
     [{ label: 'Remove it', run: async () => { const r = await del('/admin/demo-data'); toast(`Removed ${r.total_rows} row(s)`); reload(); } }]);
 }
@@ -76,7 +77,7 @@ function removeDemo(demo, reload) {
 function configureAi(ai, reload) {
   const mode = h('select', null, [['disconnected', 'Disconnected'], ['mock', 'Local mock (simulated, builds nothing)'], ['http', 'HTTP adapter']].map(([k, l]) => h('option', { value: k, selected: ai.mode === k }, l)));
   const url = h('input', { value: ai.config.base_url ?? '', placeholder: 'https://ai-company.example.com' }), ref = h('input', { value: ai.credential_ref ?? '', placeholder: 'AI_COMPANY_TOKEN' });
-  modal('AI Company connection', h('div', null, h('p', { class: 'muted small' }, 'Contract: POST /v1/build-requests and GET /v1/build-requests/:id. See docs/AI_COMPANY_INTEGRATION.md.'), field('Mode', mode), field('Base URL', url, 'https, or http on localhost'), field('Credential reference', ref, 'Name of an environment variable holding the bearer token. Never paste the token.')), [{ label: 'Save', run: async () => { await put('/integrations/ai_company', { mode: mode.value, base_url: url.value || undefined, credential_ref: ref.value || undefined }); toast('Saved'); reload(); } }]);
+  modal('AI Company connection', h('div', null, h('p', { class: 'note' }, 'Contract: POST /v1/build-requests and GET /v1/build-requests/:id. See docs/AI_COMPANY_INTEGRATION.md.'), field('Mode', mode), field('Base URL', url, 'https, or http on localhost'), field('Credential reference', ref, 'Name of an environment variable holding the bearer token. Never paste the token.')), [{ label: 'Save', run: async () => { await put('/integrations/ai_company', { mode: mode.value, base_url: url.value || undefined, credential_ref: ref.value || undefined }); toast('Saved'); reload(); } }]);
 }
 function addUser(reload) {
   const e = h('input', { type: 'email' }), n = h('input');

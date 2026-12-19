@@ -73,7 +73,7 @@ async function research(v) {
   const src = (id) => k.sources.find((s) => s.id === id);
   return h('div', { class: 'stack' },
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Evidence'), w ? h('button', { class: 'btn small', onclick: () => addEvidence(v) }, 'Add evidence') : null),
-      h('p', { class: 'muted small' }, 'Primary evidence comes from real customers. Vendor claims cannot be high confidence. Assumptions and hypotheses are labelled as such.'),
+      h('p', { class: 'note' }, 'Primary evidence comes from real customers. Vendor claims cannot be high confidence. Assumptions and hypotheses are labelled as such.'),
       table([{ title: 'Claim', key: 'claim' },
         { title: 'Type', render: (e) => badge(e.kind === 'primary' ? 'ok' : e.kind === 'assumption' || e.kind === 'hypothesis' ? 'warn' : '', label(e.kind)) },
         { title: 'Confidence', key: 'confidence' },
@@ -107,7 +107,7 @@ function addSource(v) {
   const cred = h('select', null, ['high', 'medium', 'low', 'unknown'].map((x) => h('option', { value: x, selected: x === 'unknown' }, label(x))));
   const pay = h('input', { type: 'checkbox' }), notes = h('textarea', { placeholder: 'Who you spoke to, what it covers, what it does not' });
   modal('Add knowledge source', h('div', null,
-    h('p', { class: 'muted small' }, 'Recording a source does not make its claim true. Credibility is your judgement, and a vendor describing its own product cannot be rated high.'),
+    h('p', { class: 'note' }, 'Recording a source does not make its claim true. Credibility is your judgement, and a vendor describing its own product cannot be rated high.'),
     field('Title', t), field('Kind', kind), field('URL', url, 'Leave empty for an interview; put who you spoke to in the notes.'), field('Publisher', pub), field('Published on', on), field('Credibility', cred),
     h('label', { class: 'row' }, pay, 'Paywalled'), field('Notes', notes)),
     [{ label: 'Add', run: async () => { await post(`/ventures/${v.id}/knowledge`, { title: t.value, kind: kind.value, url: url.value || undefined, publisher: pub.value || undefined, published_on: on.value || undefined, credibility: cred.value, paywalled: pay.checked, notes: notes.value || undefined }); rerender(); } }]);
@@ -126,7 +126,7 @@ async function product(v) {
 
   const card = (it) => h('div', { class: 'tile' },
     h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start;gap:8px' }, h('strong', null, it.title), badge(it.status === 'shipped' ? 'ok' : it.status === 'dropped' ? 'muted' : it.status === 'in_build' ? 'warn' : '', label(it.status))),
-    it.detail ? h('p', { class: 'small muted' }, it.detail) : null,
+    it.detail ? h('p', { class: 'note' }, it.detail) : null,
     h('div', { class: 'small muted' }, `${prod(it.product_id)?.name ?? 'No product'}${it.target_quarter ? ` · ${it.target_quarter}` : ''} · ${it.requirement_ids.length} requirement(s)`),
     it.requirement_ids.length ? h('ul', { class: 'small tight' }, it.requirement_ids.map((rid) => h('li', null, reqById[rid]?.title ?? rid, ' ', h('span', { class: 'muted' }, label(reqById[rid]?.status ?? ''))))) : null,
     w && it.status !== 'shipped' && it.status !== 'dropped' ? h('div', { class: 'row', style: 'margin-top:8px' },
@@ -146,7 +146,7 @@ async function product(v) {
         p.products, { empty: 'No product defined yet. A product holds the requirements, roadmap and releases.' })),
 
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Roadmap'), w && p.products.length ? h('button', { class: 'btn small', onclick: () => newRoadmapItem(v, p) }, 'Add roadmap item') : null),
-      h('p', { class: 'muted small' }, 'An item can only start building once every linked requirement is accepted, and can only be marked shipped against a release.'),
+      h('p', { class: 'note' }, 'An item can only start building once every linked requirement is accepted, and can only be marked shipped against a release.'),
       p.roadmap.length ? h('div', { class: 'grid g3' }, HORIZONS.map(([k, lbl]) => h('div', { class: 'stack' }, h('h3', { class: 'col-head' }, lbl), ...(p.roadmap.filter((it) => it.horizon === k).map(card)), p.roadmap.some((it) => it.horizon === k) ? null : h('div', { class: 'empty small' }, 'Nothing here')))) : h('div', { class: 'empty' }, 'No roadmap items.')),
 
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Requirements'), w && p.products.length ? h('button', { class: 'btn small', onclick: () => newRequirement(v, p, evidence) }, 'Add requirement') : null),
@@ -174,7 +174,7 @@ async function product(v) {
 
     incidentsCard(v, inc, p.releases),
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'AI Company builds'), v.caps['tasks.write'] ? h('button', { class: 'btn small primary', disabled: !pm, onclick: () => submitBrief(v, pm), title: pm ? '' : 'Create a Product Manager agent first' }, 'Prepare build brief') : null),
-      h('p', { class: 'muted small' }, 'A brief is sent only after you approve it. Status comes from the connected adapter. The local mock adapter simulates progress and builds nothing.'),
+      h('p', { class: 'note' }, 'A brief is sent only after you approve it. Status comes from the connected adapter. The local mock adapter simulates progress and builds nothing.'),
       table([{ title: 'Adapter', key: 'adapter' }, { title: 'External id', render: (j) => h('span', { class: 'mono' }, j.external_id) }, { title: 'Status', render: (j) => badge(j.status === 'deployed' ? 'ok' : j.status) }, { title: 'Last polled', render: (j) => ago(j.last_polled_at) }, { title: 'Handover', render: (j) => j.handover_json ? JSON.parse(j.handover_json).notes ?? '' : '' }], jobs, { empty: 'No builds submitted.' }),
       jobs.some((j) => !['deployed', 'failed'].includes(j.status)) && pm ? h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: async () => { await post('/tasks', { venture_id: v.id, title: 'Poll AI Company build status', agent_id: pm.id, tool_name: 'aicompany.poll' }); toast('Poll queued. It runs on the next tick (up to 2s).'); } }, 'Poll status')) : null));
 }
@@ -195,8 +195,8 @@ function incidentsCard(v, inc, releases) {
         h('span', { class: 'muted small' }, `detected ${ago(i.detected_at)}${i.time_to_resolve_minutes != null ? `, resolved in ${i.time_to_resolve_minutes} min` : ''}`)),
       h('div', { class: 'stack', style: 'margin-top:10px' },
         i.customer_impact ? h('p', { class: 'small' }, h('strong', null, 'Customer impact: '), i.customer_impact) : null,
-        i.root_cause ? h('p', { class: 'small' }, h('strong', null, 'Root cause: '), i.root_cause) : h('p', { class: 'small muted' }, 'No root cause recorded.'),
-        i.suspected_release_id ? h('p', { class: 'small muted' }, 'Suspected release: ', releases.find((r) => r.id === i.suspected_release_id)?.version ?? i.suspected_release_id) : null,
+        i.root_cause ? h('p', { class: 'small' }, h('strong', null, 'Root cause: '), i.root_cause) : h('p', { class: 'note' }, 'No root cause recorded.'),
+        i.suspected_release_id ? h('p', { class: 'note' }, 'Suspected release: ', releases.find((r) => r.id === i.suspected_release_id)?.version ?? i.suspected_release_id) : null,
         h('ol', { class: 'small tight' }, i.updates.map((u) => h('li', null, h('span', { class: 'muted' }, `${ago(u.at)} (${u.status_at_time}): `), u.note))),
         w && i.status !== 'resolved' ? h('div', { class: 'row' },
           h('button', { class: 'btn small', onclick: () => incidentNote(v, i) }, 'Add update'),
@@ -218,7 +218,7 @@ function moveIncident(v, i, status) {
   if (status !== 'resolved') return post(`/ventures/${v.id}/incidents/${i.id}/status`, { status }).then(rerender);
   const rc = h('textarea', { placeholder: 'What caused it. If you never found out, say that.' }, i.root_cause ?? '');
   const n = h('input');
-  modal(`Resolve ${i.title}`, h('div', null, ['sev1', 'sev2'].includes(i.severity) ? h('p', { class: 'muted small' }, 'A major incident needs a root cause. Recording that none was established is a valid answer.') : null, field('Root cause', rc), field('Closing note', n)),
+  modal(`Resolve ${i.title}`, h('div', null, ['sev1', 'sev2'].includes(i.severity) ? h('p', { class: 'note' }, 'A major incident needs a root cause. Recording that none was established is a valid answer.') : null, field('Root cause', rc), field('Closing note', n)),
     [{ label: 'Resolve', run: async () => { await post(`/ventures/${v.id}/incidents/${i.id}/status`, { status: 'resolved', root_cause: rc.value || undefined, note: n.value || undefined }); rerender(); } }]);
 }
 
@@ -281,7 +281,7 @@ async function marketing(v) {
   if (!v.caps['customers.read']) return h('div', { class: 'card muted' }, 'Your role does not include marketing.');
   const [m, pipe] = await Promise.all([get(`/ventures/${v.id}/marketing`), get(`/ventures/${v.id}/pipeline`).catch(() => ({ contacts: [] }))]);
   const w = v.caps['marketing.write'];
-  const perUnit = (x) => x.value == null ? h('span', { class: 'muted', title: x.unavailable_reason }, 'Not available') : money(x.value, undefined);
+  const perUnit = (x) => x.value == null ? 'Not available' : money(x.value, undefined);
   const live = m.campaigns.filter((c) => c.status !== 'finished');
   const totalSpend = m.campaigns.reduce((s, c) => s + c.spend_cents, 0);
   const totalWon = m.campaigns.reduce((s, c) => s + c.attributed.won, 0);
@@ -292,7 +292,7 @@ async function marketing(v) {
       kpi('Campaigns', String(m.campaigns.length), `${live.length} not finished`),
       kpi('Tagged spend', money(totalSpend), 'Marketing expenses tagged to a campaign', { def: m.definitions.spend }),
       kpi('Attributed customers', String(totalWon), 'Won deals traced to a campaign', { def: m.definitions.attribution }),
-      kpi('Unattributed contacts', String(m.unattributed_contacts), 'No campaign recorded on them', { na: m.unattributed_contacts > 0 })),
+      kpi('Unattributed contacts', String(m.unattributed_contacts), 'No campaign recorded on them')),
 
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Campaigns'), w ? h('button', { class: 'btn small primary', onclick: () => newCampaign(v) }, 'New campaign') : null),
       m.campaigns.length ? h('div', { class: 'stack' }, m.campaigns.map((c) => h('details', { class: 'tile', open: c.status === 'running' },
@@ -315,7 +315,7 @@ async function marketing(v) {
         : h('div', { class: 'empty' }, 'No campaigns yet.')),
 
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Where contacts came from')),
-      h('p', { class: 'muted small' }, m.definitions.attribution),
+      h('p', { class: 'note' }, m.definitions.attribution),
       table([{ title: 'Contact', key: 'name' }, { title: 'Company', render: (x) => x.company ?? '' }, { title: 'Source', render: (x) => label(x.source) },
         { title: 'Campaign', render: (x) => {
           const cur = m.campaigns.find((c) => c.id === x.campaign_id);
@@ -330,7 +330,7 @@ function newCampaign(v) {
   const bud = h('input', { type: 'number', min: 0, step: '0.01', value: '0' }), cur = h('input', { value: v.base_currency, maxlength: 3 });
   const from = h('input', { type: 'date' }), to = h('input', { type: 'date' });
   modal('New campaign', h('div', null,
-    h('p', { class: 'muted small' }, 'Spend is counted from marketing expenses you tag to this campaign in Finance. Nothing is pulled from an ad platform.'),
+    h('p', { class: 'note' }, 'Spend is counted from marketing expenses you tag to this campaign in Finance. Nothing is pulled from an ad platform.'),
     field('Name', n), field('Objective', o), field('Channel', ch), field('Budget', bud), field('Currency', cur), field('Starts', from), field('Ends', to)),
     [{ label: 'Create', run: async () => { await post(`/ventures/${v.id}/campaigns`, { name: n.value, objective: o.value, channel: ch.value, currency: cur.value.toUpperCase(), budget_cents: Math.round(Number(bud.value || 0) * 100), starts_on: from.value || undefined, ends_on: to.value || undefined }); rerender(); } }]);
 }
@@ -345,7 +345,7 @@ function newResult(v, c) {
 function moveCampaign(v, c, status) {
   if (status !== 'finished') return post(`/ventures/${v.id}/campaigns/${c.id}/status`, { status }).then(rerender);
   const on = h('input', { type: 'date', value: c.ends_on ?? new Date().toISOString().slice(0, 10) });
-  modal(`Finish ${c.name}`, h('div', null, h('p', { class: 'muted small' }, 'A finished campaign needs the date it ended, so its spend and results have a period.'), field('Ended on', on)),
+  modal(`Finish ${c.name}`, h('div', null, h('p', { class: 'note' }, 'A finished campaign needs the date it ended, so its spend and results have a period.'), field('Ended on', on)),
     [{ label: 'Finish', run: async () => { await post(`/ventures/${v.id}/campaigns/${c.id}/status`, { status: 'finished', ends_on: on.value }); rerender(); } }]);
 }
 
@@ -378,7 +378,7 @@ async function sales(v) {
         open.some((d) => d.stage === k) ? null : h('div', { class: 'empty small' }, 'Empty')))) : h('div', { class: 'empty' }, 'No open deals.')),
     closed.length ? h('div', { class: 'card' }, h('header', null, h('h2', null, 'Closed deals')),
       table([{ title: 'Deal', key: 'title' }, { title: 'Outcome', render: (d) => badge(d.status === 'won' ? 'ok' : 'warn', d.status) }, { title: 'Amount', num: true, render: (d) => money(d.amount_cents, d.currency) }, { title: 'Closed', key: 'closed_on' }, { title: 'Reason', render: (d) => d.lost_reason ?? '' }], closed),
-      p.lost_reasons.length ? h('p', { class: 'small muted' }, 'Lost for: ', p.lost_reasons.map((x) => `${x.reason} (${x.count})`).join(', ')) : null) : null,
+      p.lost_reasons.length ? h('p', { class: 'note' }, 'Lost for: ', p.lost_reasons.map((x) => `${x.reason} (${x.count})`).join(', ')) : null) : null,
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Contacts'), w ? h('button', { class: 'btn small', onclick: () => newContact(v) }, 'Add contact') : null),
       table([{ title: 'Name', key: 'name' }, { title: 'Company', render: (c) => c.company ?? '' }, { title: 'Email', render: (c) => c.email ?? '' }, { title: 'Source', render: (c) => label(c.source) },
         { title: 'Basis for contact', render: (c) => c.consent_basis === 'none_recorded' ? badge('warn', 'None recorded') : badge('ok', label(c.consent_basis)) }], p.contacts, { empty: 'No contacts.' })));
@@ -403,7 +403,7 @@ function logEvent(v, d) {
 function closeDeal(v, d) {
   const out = h('select', null, [['won', 'Won'], ['lost', 'Lost']].map(([a, b]) => h('option', { value: a }, b)));
   const reason = h('textarea', { placeholder: 'Required when lost' }), cust = h('input', { type: 'checkbox', checked: true });
-  modal(`Close ${d.title}`, h('div', null, h('p', { class: 'muted small' }, 'A won deal is not revenue. Record the payment in Finance when it arrives.'), field('Outcome', out), field('Reason', reason), h('label', { class: 'row' }, cust, 'Create a customer record if won')),
+  modal(`Close ${d.title}`, h('div', null, h('p', { class: 'note' }, 'A won deal is not revenue. Record the payment in Finance when it arrives.'), field('Outcome', out), field('Reason', reason), h('label', { class: 'row' }, cust, 'Create a customer record if won')),
     [{ label: 'Close deal', run: async () => { const r = await post(`/ventures/${v.id}/deals/${d.id}/close`, { outcome: out.value, reason: reason.value || undefined, create_customer: cust.checked }); if (r.note) toast(r.note); rerender(); } }]);
 }
 
@@ -432,12 +432,12 @@ async function support(v) {
 }
 function newTicket(v) {
   const s = h('input'), b = h('textarea', { style: 'min-height:120px' }), ch = h('select', null, ['email', 'form', 'call', 'chat', 'other'].map((x) => h('option', { value: x }, label(x)))), pr = h('select', null, ['low', 'normal', 'high', 'urgent'].map((x) => h('option', { value: x, selected: x === 'normal' }, label(x))));
-  modal('New ticket', h('div', null, h('p', { class: 'muted small' }, 'No inbox is connected. Tickets are entered here.'), field('Subject', s), field('What the customer said', b), field('Channel', ch), field('Priority', pr)),
+  modal('New ticket', h('div', null, h('p', { class: 'note' }, 'No inbox is connected. Tickets are entered here.'), field('Subject', s), field('What the customer said', b), field('Channel', ch), field('Priority', pr)),
     [{ label: 'Create', run: async () => { await post(`/ventures/${v.id}/tickets`, { subject: s.value, body: b.value, channel: ch.value, priority: pr.value }); rerender(); } }]);
 }
 function reply(v, t) {
   const b = h('textarea', { style: 'min-height:140px' });
-  modal(`Reply to ${t.subject}`, h('div', null, h('p', { class: 'muted small' }, 'This records what you sent. The build cannot send it for you.'), field('Reply', b)),
+  modal(`Reply to ${t.subject}`, h('div', null, h('p', { class: 'note' }, 'This records what you sent. The build cannot send it for you.'), field('Reply', b)),
     [{ label: 'Record reply', run: async () => { await post(`/ventures/${v.id}/tickets/${t.id}/messages`, { body: b.value, author: 'team' }); rerender(); } }]);
 }
 
@@ -495,10 +495,10 @@ function newWorkflow(v, agents, members) {
   };
   addRow();
   modal('New workflow', h('div', null,
-    h('p', { class: 'muted small' }, 'Each step becomes a task when the workflow runs. Steps that need approval still stop at the Approvals inbox, and an agent only runs a tool it already holds.'),
+    h('p', { class: 'note' }, 'Each step becomes a task when the workflow runs. Steps that need approval still stop at the Approvals inbox, and an agent only runs a tool it already holds.'),
     field('Name', name), field('Description', desc), field('Cadence', cad),
     h('label', { class: 'row' }, auto, 'Let it start itself when due'),
-    h('p', { class: 'muted small' }, 'Automatic runs happen only while the server is up. If it was down when one came due, it starts once at the next start. Missed occurrences are not backfilled.'),
+    h('p', { class: 'note' }, 'Automatic runs happen only while the server is up. If it was down when one came due, it starts once at the next start. Missed occurrences are not backfilled.'),
     h('h3', null, 'Steps'), rows, h('button', { class: 'btn small', onclick: addRow }, 'Add step')),
     [{ label: 'Create', run: async () => {
       const steps = [...rows.querySelectorAll('[data-step]')].map((r) => r._read()).filter((s) => s.title.trim());
@@ -525,7 +525,7 @@ async function finance(v) {
     f.contains_demo_data ? h('div', { class: 'banner' }, 'Contains demo data.') : null,
     h('div', { class: 'row' }, h('select', { onchange: (e) => { sessionStorage.setItem('vos-fdays', e.target.value); rerender(); } }, [30, 90, 365].map((d) => h('option', { value: d, selected: d === days }, `Last ${d} days`))), v.caps['finance.write'] ? [h('button', { class: 'btn', onclick: () => addRecord(v, 'revenue') }, 'Add revenue'), h('button', { class: 'btn', onclick: () => addRecord(v, 'expense') }, 'Add expense'), h('button', { class: 'btn', onclick: () => importCsv(v) }, 'Import CSV')] : null),
     h('div', { class: 'grid g3' }, f.metrics.map((m) => { const val = show(m); return kpi(m.label, val ?? 'Not available', val ? `${m.basis}, ${m.period}${m.converted?.cents != null && Object.keys(m.value).length > 1 ? `, total ${money(m.converted.cents, m.converted.currency)}` : m.converted?.missing_rates?.length ? `, no rate for ${m.converted.missing_rates.join(', ')}` : ''}` : m.unavailable_reason, { na: !val, def: `${m.definition} Source: ${m.source}. Updated: ${m.last_updated ?? 'never'}.` }); })),
-    h('p', { class: 'small muted' }, 'Hover a metric name for its definition, source and last update. Only records marked actual feed these figures.'),
+    h('p', { class: 'note' }, 'Hover a metric name for its definition, source and last update. Only records marked actual feed these figures.'),
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Revenue records')), table([{ title: 'Date', key: 'occurred_on' }, { title: 'Kind', key: 'kind' }, { title: 'Amount', num: true, render: (r) => money(r.amount_cents, r.currency) }, { title: 'Basis', render: (r) => badge(r.basis === 'actual' ? 'ok' : 'warn', r.basis) }, { title: 'Source', render: (r) => r.source + (r.is_demo ? ' (demo)' : '') }, { title: 'Description', key: 'description' }], recs.revenue.slice(0, 30), { empty: 'No revenue recorded.' })),
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Expense records'), v.caps['finance.read'] ? h('div', { class: 'row' }, h('a', { class: 'btn small', href: `/api/ventures/${v.id}/export/revenue.csv` }, 'Revenue CSV'), h('a', { class: 'btn small', href: `/api/ventures/${v.id}/export/expenses.csv` }, 'Expenses CSV')) : null), table([{ title: 'Date', key: 'occurred_on' }, { title: 'Category', key: 'category' }, { title: 'Amount', num: true, render: (r) => money(r.amount_cents, r.currency) }, { title: 'Basis', render: (r) => badge(r.basis === 'actual' ? 'ok' : 'warn', r.basis) }, { title: 'Source', render: (r) => r.source + (r.is_demo ? ' (demo)' : '') }], recs.expenses.slice(0, 30), { empty: 'No expenses recorded.' })));
 }
@@ -543,7 +543,7 @@ async function addRecord(v, kind) {
 }
 function importCsv(v) {
   const kind = h('select', null, [['revenue', 'Revenue'], ['expense', 'Expenses']].map(([a, b]) => h('option', { value: a }, b))), ta = h('textarea', { style: 'min-height:160px;font-family:var(--mono)', placeholder: 'kind,amount,currency,date,description\none_time,120.00,USD,2026-12-01,Invoice 1042' });
-  modal('Import CSV', h('div', null, h('p', { class: 'muted small' }, 'Revenue columns: kind, amount, currency, date, description. Expense columns: category, amount, currency, date, description. The import is all or nothing.'), field('Type', kind), field('CSV', ta)), [{ label: 'Import', run: async () => { const r = await post(`/ventures/${v.id}/finance/import`, { kind: kind.value, csv: ta.value }); toast(`Imported ${r.imported} rows`); rerender(); } }]);
+  modal('Import CSV', h('div', null, h('p', { class: 'note' }, 'Revenue columns: kind, amount, currency, date, description. Expense columns: category, amount, currency, date, description. The import is all or nothing.'), field('Type', kind), field('CSV', ta)), [{ label: 'Import', run: async () => { const r = await post(`/ventures/${v.id}/finance/import`, { kind: kind.value, csv: ta.value }); toast(`Imported ${r.imported} rows`); rerender(); } }]);
 }
 
 async function tasks(v) {
@@ -564,9 +564,9 @@ async function documents(v) {
 
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Files'),
       w ? h('label', { class: 'btn small' }, 'Upload', h('input', { type: 'file', style: 'display:none', multiple: true, onchange: (e) => uploadFiles(v, [...e.target.files], list) })) : null),
-      h('p', { class: 'muted small' }, files.note),
+      h('p', { class: 'note' }, files.note),
       files.missing_on_disk ? h('div', { class: 'banner warn' }, `${files.missing_on_disk} file(s) are recorded but missing from disk.`) : null,
-      h('p', { class: 'small muted' }, `${files.count} file(s), ${mb(files.total_bytes)} stored. Up to ${mb(files.max_upload_bytes)} per upload.`),
+      h('p', { class: 'note' }, `${files.count} file(s), ${mb(files.total_bytes)} stored. Up to ${mb(files.max_upload_bytes)} per upload.`),
       table([
         { title: 'File', render: (f) => f.deleted ? h('span', { class: 'muted' }, f.filename) : h('a', { href: `/api/ventures/${v.id}/files/${f.id}/content` }, f.filename) },
         { title: 'Type', render: (f) => h('span', { class: 'small' }, f.content_type) },
@@ -597,7 +597,7 @@ async function uploadFiles(v, chosen, docs) {
 }
 function removeFile(v, f) {
   const why = h('input', { placeholder: 'Why it is being removed' });
-  modal(`Delete ${f.filename}`, h('div', null, h('p', { class: 'muted small' }, 'The bytes go from disk and cannot be recovered. The record of the file and its checksum stay, so the history still makes sense.'), field('Reason', why)),
+  modal(`Delete ${f.filename}`, h('div', null, h('p', { class: 'note' }, 'The bytes go from disk and cannot be recovered. The record of the file and its checksum stay, so the history still makes sense.'), field('Reason', why)),
     [{ label: 'Delete', run: async () => { await del(`/ventures/${v.id}/files/${f.id}`, { reason: why.value || undefined }); rerender(); } }]);
 }
 function addDoc(v) { const t = h('input'), k = h('input', { placeholder: 'memo, plan, script...' }), b = h('textarea', { style: 'min-height:200px' }); modal('New document', h('div', null, field('Title', t), field('Kind', k), field('Body', b)), [{ label: 'Save draft', run: async () => { await post(`/ventures/${v.id}/documents`, { title: t.value, kind: k.value, body: b.value }); rerender(); } }]); }

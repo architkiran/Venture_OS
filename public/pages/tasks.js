@@ -56,6 +56,6 @@ export async function tasksPage(params, state) {
 function newTask(ventures, agents, reload) {
   const v = h('select', null, ventures.filter((x) => x.status !== 'archived').map((x) => h('option', { value: x.id }, x.name)));
   const title = h('input'), desc = h('textarea'), pri = h('select', null, [1, 2, 3, 4, 5].map((n) => h('option', { value: n, selected: n === 3 }, `Priority ${n}`))), due = h('input', { type: 'date' });
-  modal('New manual task', h('div', null, h('p', { class: 'muted small' }, 'Manual tasks are done by people. To have an agent run a tool, use the venture workspace (build brief, polling) or the quick command.'), field('Venture', v), field('Title', title), field('Description', desc), field('Priority', pri), field('Due date', due)),
+  modal('New manual task', h('div', null, h('p', { class: 'note' }, 'Manual tasks are done by people. To have an agent run a tool, use the venture workspace (build brief, polling) or the quick command.'), field('Venture', v), field('Title', title), field('Description', desc), field('Priority', pri), field('Due date', due)),
     [{ label: 'Create', run: async () => { const me = await get('/me'); await post('/tasks', { venture_id: v.value, title: title.value, description: desc.value, priority: Number(pri.value), due_at: due.value ? due.value + 'T17:00:00.000Z' : null, assigned_user_id: me.user.id }); reload(); } }]);
 }

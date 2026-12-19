@@ -30,7 +30,7 @@ export async function agentsPage(params, state) {
         h('button', { class: 'btn small danger', onclick: () => confirm(`Retire ${a.name}? This cannot be undone.`) && act(a, { status: 'retired' }, 'Retired')(), title: 'Retire' }, 'Retire')) },
     ], list, { empty: 'No agents.' })),
     founder ? h('div', { class: 'card' }, h('header', null, h('h2', null, 'Autonomy policies'), h('button', { class: 'btn small primary', onclick: () => newPolicy(state, all) }, 'New policy')),
-      h('p', { class: 'muted small' }, 'A policy is what makes level 3 differ from level 2. It lets one agent run one tool unattended inside explicit limits. High-impact actions can never be covered, every policy expires, and every use is counted below and written to the audit log.'),
+      h('p', { class: 'note' }, 'A policy is what makes level 3 differ from level 2. It lets one agent run one tool unattended inside explicit limits. High-impact actions can never be covered, every policy expires, and every use is counted below and written to the audit log.'),
       list.some((a) => a.policy.warning) ? h('div', { class: 'banner warn' }, list.filter((a) => a.policy.warning).map((a) => h('div', null, `${a.name}: ${a.policy.warning}`))) : null,
       table([
         { title: 'Policy', render: (p) => h('div', null, h('strong', null, p.name), h('div', { class: 'small muted' }, p.reason)) },
@@ -42,7 +42,7 @@ export async function agentsPage(params, state) {
         { title: '', render: (p) => p.status === 'active' ? h('button', { class: 'btn small danger', onclick: () => revoke(p) }, 'Revoke') : h('span', { class: 'muted small' }, p.revoke_reason ?? '') },
       ], policies, { empty: 'No policies. Every agent at level 3 therefore behaves as level 2.' })) : null,
     h('div', { class: 'card' }, h('h3', null, 'Autonomy levels'), h('ul', { class: 'muted' }, lv.map(([k, d]) => h('li', null, `L${k}: ${d}`))),
-      h('p', { class: 'small muted' }, 'Level changes are founder-only and audited. Changing a level never approves work already waiting, and reassigning a task re-checks policy against the new agent. Model cost is zero until a model provider is connected.')));
+      h('p', { class: 'note' }, 'Level changes are founder-only and audited. Changing a level never approves work already waiting, and reassigning a task re-checks policy against the new agent. Model cost is zero until a model provider is connected.')));
 }
 
 function newPolicy(state, agents) {
@@ -64,7 +64,7 @@ function newPolicy(state, agents) {
   const perMonth = h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'No monthly cap' });
   const until = h('input', { type: 'date', value: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) });
   modal('New autonomy policy', h('div', null,
-    h('p', { class: 'muted small' }, 'The agent may run this tool without asking, but only inside these limits. Anything outside them comes back to you as an approval that names the limit it crossed.'),
+    h('p', { class: 'note' }, 'The agent may run this tool without asking, but only inside these limits. Anything outside them comes back to you as an approval that names the limit it crossed.'),
     field('Agent', ag), warn, field('Tool', toolSel), field('Name', name), field('Reason', reason),
     field('Runs per day', perDay), field('Most per action', perAction, 'Only applies to tools that carry an amount. A tool with no amount can never satisfy this cap.'),
     field('Most per month', perMonth), field('Expires on', until, 'Required. A policy may run for at most 365 days, then you renew it deliberately.')),
@@ -79,7 +79,7 @@ function newPolicy(state, agents) {
 }
 function revoke(p) {
   const why = h('input', { placeholder: 'Why it is being revoked' });
-  modal(`Revoke "${p.name}"`, h('div', null, h('p', { class: 'muted small' }, 'The agent goes back to asking for approval on this tool at once.'), field('Reason', why)),
+  modal(`Revoke "${p.name}"`, h('div', null, h('p', { class: 'note' }, 'The agent goes back to asking for approval on this tool at once.'), field('Reason', why)),
     [{ label: 'Revoke', run: async () => { await post(`/policies/${p.id}/revoke`, { reason: why.value }); location.hash = '#/agents?t=' + Date.now(); } }]);
 }
 

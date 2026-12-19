@@ -111,7 +111,10 @@ export function backupStatus(ctx) {
 const started = Date.now();
 export function metrics(ctx) {
   const n = (sql, ...a) => get(ctx.db, sql, ...a).n;
-  const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+  // Every row is stamped from the context clock, so the window that counts
+  // them has to read the same clock. Uptime below stays on the wall clock
+  // because it measures the process, not stored data.
+  const since = new Date(ctx.now().getTime() - 24 * 3600e3).toISOString();
   const mem = process.memoryUsage();
   return {
     uptime_seconds: Math.round((Date.now() - started) / 1000),

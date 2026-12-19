@@ -78,6 +78,6 @@ docker compose up -d --build
 
 ## Where to read next
 
-- `docs/ARCHITECTURE.md` for modules, the data model, the autonomy policy and the security model.
+- `docs/ARCHITECTURE.md` for modules, the data model, the autonomy policy, the security model and the interface design rules.
 - `docs/AI_COMPANY_INTEGRATION.md` for the integration boundary.
 - `docs/DEPLOYMENT.md` for running it on a server.

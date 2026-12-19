@@ -1,4 +1,5 @@
 import { h, toast, modal, field, label, badge, ago } from './ui.js';
+import { enter, moveMarker, wireDisclosure, settleRows } from './motion.js';
 import { get, post } from './api.js';
 import { commandCentre } from './pages/command.js';
 import { venturesPage } from './pages/ventures.js';
@@ -27,12 +28,16 @@ function route() {
 async function loginView() {
   root.replaceChildren();
   const input = h('input', { type: 'password', placeholder: 'vos_...', autocomplete: 'off', 'aria-label': 'Access token' });
-  const err = h('div', { class: 'small', style: 'color:var(--bad);min-height:18px' });
+  const err = h('div', { class: 'small warn-text', style: 'min-height:18px' });
   const go = async () => { try { await post('/auth/login', { token: input.value.trim() }); start(); } catch (e) { err.textContent = e.status === 429 ? 'Too many attempts. Wait a minute.' : 'That token was not recognised.'; } };
   input.addEventListener('keydown', (e) => e.key === 'Enter' && go());
-  root.append(h('div', { class: 'login' }, h('div', { class: 'card stack' },
-    h('div', null, h('h1', null, 'Venture OS'), h('p', { class: 'muted' }, 'Sign in with your access token. The founder token is printed once on first server start.')),
-    field('Access token', input), err, h('button', { class: 'btn primary', onclick: go }, 'Sign in'))));
+  const panel = h('div', { class: 'login-panel' },
+    h('h1', null, 'Venture OS'),
+    h('p', { class: 'note' }, 'An operating layer for a portfolio of software businesses. Every figure here states where it came from, and says so when it cannot.'),
+    h('div', { class: 'login-form' }, field('Access token', input), err, h('button', { class: 'btn primary', onclick: go }, 'Sign in')),
+    h('p', { class: 'note login-hint' }, 'The founder token is printed once, the first time the server starts. Set VENTURE_OS_FOUNDER_TOKEN to choose your own.'));
+  root.append(h('div', { class: 'login' }, panel));
+  enter(panel, 'page');
   input.focus();
 }
 
@@ -51,7 +56,7 @@ async function refreshBadge() {
 function notificationsPanel() {
   const n = state.notifications ?? { notifications: [], unread: 0, note: '' };
   const body = h('div', { class: 'stack' },
-    h('p', { class: 'muted small' }, n.note),
+    h('p', { class: 'note' }, n.note),
     n.notifications.length
       ? h('div', { class: 'stack' }, n.notifications.map((x) => h('div', { class: 'tile' + (x.is_read ? ' muted' : '') },
         h('div', { class: 'row', style: 'justify-content:space-between;gap:8px' }, badge(x.kind === 'task_failed' ? 'warn' : '', label(x.kind)), h('span', { class: 'muted small' }, ago(x.created_at))),
@@ -65,13 +70,22 @@ async function render() {
   const [active, page, params] = route();
   const content = document.getElementById('content');
   if (!content) return;
-  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.path === active));
+  let current = null;
+  document.querySelectorAll('.nav a').forEach((a) => {
+    const on = a.dataset.path === active;
+    a.classList.toggle('active', on);
+    if (on) current = a;
+  });
+  moveMarker(document.getElementById('nav-marker'), current);
   document.getElementById('side').classList.remove('open');
-  content.replaceChildren(h('div', { class: 'page muted' }, 'Loading...'));
+  // No spinner on a local database. A held frame reads calmer than a flash of "Loading".
   try { const node = await page(params, state); content.replaceChildren(node); } catch (e) {
     if (e.status === 401) return loginView();
-    content.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'card' }, h('h2', null, e.status === 404 ? 'Not found' : 'Something went wrong'), h('p', { class: 'muted' }, e.message), h('button', { class: 'btn', onclick: render }, 'Retry'))));
+    content.replaceChildren(h('div', { class: 'page stack' }, h('div', { class: 'card' }, h('h2', null, e.status === 404 ? 'Not found' : 'Something went wrong'), h('p', { class: 'note' }, e.message), h('button', { class: 'btn', onclick: render }, 'Try again'))));
   }
+  enter(content.firstChild, 'page');
+  wireDisclosure(content);
+  settleRows(content);
   refreshBadge();
 }
 
@@ -97,7 +111,7 @@ async function quickCommand() {
   const sel = h('select', null, ventures.filter((v) => v.status !== 'archived').map((v) => h('option', { value: v.id }, v.name)));
   const text = h('textarea', { placeholder: 'Describe what needs to happen. This becomes a task assigned to you, visible in the venture workspace.' });
   const prio = h('select', null, [1, 2, 3, 4, 5].map((n) => h('option', { value: n, selected: n === 3 }, `Priority ${n}${n === 1 ? ' (highest)' : ''}`)));
-  modal('Quick command', h('div', null, field('Venture', sel), field('Instruction', text, 'Creates a manual task. Agents only act on tasks that name a tool and pass policy.'), field('Priority', prio)), [{ label: 'Create task', run: async () => {
+  modal('Quick command', h('div', null, field('Venture', sel), field('Instruction', text, 'This becomes a task assigned to you. Agents act only on tasks that name a tool and pass policy.'), field('Priority', prio)), [{ label: 'Create task', run: async () => {
     if (!text.value.trim()) throw new Error('Write an instruction first');
     const t = await post('/tasks', { venture_id: sel.value, title: text.value.trim().slice(0, 120), description: text.value.trim(), priority: Number(prio.value), assigned_user_id: state.me.id });
     toast('Task created'); location.hash = `#/tasks?open=${t.id}`;
@@ -107,14 +121,15 @@ async function quickCommand() {
 function shell() {
   root.replaceChildren(h('div', { class: 'shell' },
     h('aside', { class: 'side', id: 'side' }, h('div', { class: 'brand' }, 'Venture ', h('span', null, 'OS')),
-      h('nav', { class: 'nav' }, NAV.map(([p, l]) => h('a', { href: '#' + p, 'data-path': p }, l, p === '/approvals' ? h('span', { class: 'count', id: 'nav-count', style: 'display:none' }, '0') : null))),
+      h('nav', { class: 'nav' }, h('span', { class: 'nav-marker', id: 'nav-marker', style: 'opacity:0' }),
+        NAV.map(([p, l]) => h('a', { href: '#' + p, 'data-path': p }, l, p === '/approvals' ? h('span', { class: 'count', id: 'nav-count', style: 'display:none' }, '0') : null))),
       h('div', { class: 'foot' }, h('div', null, state.me.name, ' (', state.me.role, ')'), h('a', { href: '#', onclick: async (e) => { e.preventDefault(); await post('/auth/logout'); state.me = null; loginView(); } }, 'Sign out'))),
     h('div', { class: 'main' },
       h('div', { class: 'top' }, h('button', { class: 'btn sidebtn', 'aria-label': 'Menu', onclick: () => document.getElementById('side').classList.toggle('open') }, 'Menu'), searchBox(),
         h('div', { style: 'flex:1' }),
-        state.me.role === 'founder' ? h('button', { class: 'btn', onclick: () => quickCommand().catch(() => {}) }, 'Quick command  ', h('span', { class: 'muted small' }, 'Ctrl+K')) : null,
-        h('button', { class: 'btn', 'aria-label': 'Notifications', onclick: () => notificationsPanel() }, 'Alerts', h('span', { class: 'count', id: 'bell-count', style: 'display:none;margin-left:6px' }, '0')),
-        h('button', { class: 'btn', onclick: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('vos-theme', t); } catch { /* ignore */ } }, 'aria-label': 'Toggle theme' }, 'Theme')),
+        state.me.role === 'founder' ? h('button', { class: 'btn', onclick: () => quickCommand().catch(() => {}) }, 'Command', h('span', { class: 'muted small' }, 'Ctrl K')) : null,
+        h('button', { class: 'btn', 'aria-label': 'Alerts', onclick: () => notificationsPanel() }, 'Alerts', h('span', { class: 'count', id: 'bell-count', style: 'display:none;margin-left:6px' }, '0')),
+        h('button', { class: 'btn', onclick: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('vos-theme', t); } catch { /* ignore */ } }, 'aria-label': 'Switch between light and dark' }, h('span', { class: 'wide-only' }, 'Light / dark'), h('span', { class: 'narrow-only' }, 'Theme'))),
       h('div', { id: 'content' }))));
 }
 
