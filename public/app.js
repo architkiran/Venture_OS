@@ -127,7 +127,7 @@ function shell() {
     h('div', { class: 'main' },
       h('div', { class: 'top' }, h('button', { class: 'btn sidebtn', 'aria-label': 'Menu', onclick: () => document.getElementById('side').classList.toggle('open') }, 'Menu'), searchBox(),
         h('div', { style: 'flex:1' }),
-        state.me.role === 'founder' ? h('button', { class: 'btn', onclick: () => quickCommand().catch(() => {}) }, 'Command', h('span', { class: 'muted small' }, 'Ctrl K')) : null,
+        state.me.role === 'founder' ? h('button', { class: 'btn', onclick: () => quickCommand().catch(() => {}) }, 'Command', h('span', { class: 'muted small wide-only' }, 'Ctrl K')) : null,
         h('button', { class: 'btn', 'aria-label': 'Alerts', onclick: () => notificationsPanel() }, 'Alerts', h('span', { class: 'count', id: 'bell-count', style: 'display:none;margin-left:6px' }, '0')),
         h('button', { class: 'btn', onclick: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('vos-theme', t); } catch { /* ignore */ } }, 'aria-label': 'Switch between light and dark' }, h('span', { class: 'wide-only' }, 'Light / dark'), h('span', { class: 'narrow-only' }, 'Theme'))),
       h('div', { id: 'content' }))));
