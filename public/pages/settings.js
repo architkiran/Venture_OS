@@ -1,4 +1,4 @@
-import { h, table, badge, ago, modal, field, toast, money } from '../ui.js';
+import { h, table, badge, ago, modal, field, toast, money, EM_RULE } from '../ui.js';
 import { get, post, put, del } from '../api.js';
 
 export async function settingsPage(params, state) {
@@ -90,6 +90,40 @@ function addFx(reload) {
 
 export async function activityPage(params, state) {
   const rows = await get('/audit' + (state.me.role === 'founder' ? '' : '?venture_id=' + (params.venture_id ?? '')));
-  return h('div', { class: 'page stack' }, h('div', { class: 'page-head' }, h('h1', null, 'Activity log'), h('div', { class: 'muted' }, 'Append-only, hash chained. Secrets are redacted before storage.')),
-    h('div', { class: 'card' }, table([{ title: 'When', render: (a) => h('span', { title: a.at }, ago(a.at)) }, { title: 'Actor', render: (a) => `${a.actor_type}${a.actor_id ? ' ' + a.actor_id.slice(0, 6) : ''}` }, { title: 'Action', key: 'action' }, { title: 'Entity', render: (a) => a.entity_type ? `${a.entity_type} ${a.entity_id?.slice(0, 6) ?? ''}` : '' }, { title: 'Detail', render: (a) => h('span', { class: 'mono' }, JSON.stringify(a.detail).slice(0, 160)) }], rows)));
+  const PAGE = 40;
+  let shown = PAGE;
+
+  // An id is truncated only when it is one. The system actor is named, not
+  // numbered, and cutting "venture-os" to six characters read as a glitch.
+  const short = (v) => (v && /^[0-9a-f]{8}-/.test(v) ? v.slice(0, 8) : v);
+  const body = h('div', null);
+
+  const draw = () => {
+    const page = rows.slice(0, shown);
+    body.replaceChildren(
+      table([
+        { title: 'When', render: (a) => h('span', { class: 'nowrap', title: a.at }, ago(a.at)) },
+        { title: 'Actor', render: (a) => h('span', { class: 'nowrap' }, a.actor_type, a.actor_id ? h('span', { class: 'muted mono' }, ' ', short(a.actor_id)) : null) },
+        { title: 'Action', render: (a) => h('span', { class: 'mono nowrap' }, a.action) },
+        { title: 'Entity', render: (a) => (a.entity_type ? h('span', { class: 'nowrap' }, a.entity_type, h('span', { class: 'muted mono' }, ' ', short(a.entity_id) ?? '')) : h('span', { class: 'na-rule' }, EM_RULE)) },
+        { title: 'Detail', render: (a) => {
+          const d = JSON.stringify(a.detail ?? {});
+          return d === '{}'
+            ? h('span', { class: 'na-rule', title: 'Nothing beyond the action itself was recorded' }, EM_RULE)
+            : h('span', { class: 'mono clip', title: d }, d);
+        } },
+      ], page),
+      shown < rows.length
+        ? h('div', { class: 'row', style: 'margin-top:12px' },
+          h('button', { class: 'btn small', onclick: () => { shown += PAGE; draw(); } }, `Show ${Math.min(PAGE, rows.length - shown)} more`),
+          h('span', { class: 'muted small' }, `${shown} of ${rows.length} shown`))
+        : h('div', { class: 'muted small', style: 'margin-top:12px' }, `All ${rows.length} entries shown. The server returns the most recent 200.`),
+    );
+  };
+  draw();
+
+  return h('div', { class: 'page stack' },
+    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Activity log'),
+      h('div', { class: 'muted' }, 'Append-only, hash chained. Secrets are redacted before storage.'))),
+    h('div', { class: 'card' }, body));
 }

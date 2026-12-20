@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { start } from './helpers.js';
+import { start, advance } from './helpers.js';
 import { all, get } from '../src/db.js';
 import { runHousekeeping } from '../src/runtime.js';
 
@@ -54,7 +54,7 @@ test('retention deletes nothing until a period is set, and never touches the aud
   const auditBefore = all(t.ctx.db, 'SELECT id FROM audit_events').length;
   assert.equal((await t.f('POST', '/ops/retention/apply', {})).data.total, 0, 'recent logs are kept');
 
-  t.ctx.now = () => new Date(Date.now() + 30 * 864e5);
+  advance(t, 30);
   const swept = (await t.f('POST', '/ops/retention/apply', {})).data;
   assert.ok(swept.deleted.task_logs > 0, 'logs past the window go');
   assert.equal(get(t.ctx.db, 'SELECT COUNT(*) n FROM tasks').n, 1, 'the task itself stays');
@@ -80,7 +80,7 @@ test('a backup is written, recorded, pruned, and honest about what it is not', a
   assert.equal(st.stale, false);
   assert.equal(st.directory, dir);
 
-  t.ctx.now = () => new Date(Date.now() + 5 * 864e5);
+  advance(t, 5);
   assert.equal((await t.f('GET', '/ops/backups')).data.stale, true, 'an old backup is reported stale rather than assumed fine');
   assert.ok(runHousekeeping(t.ctx), 'the tick writes one when it is due');
   assert.equal((await t.f('GET', '/ops/backups')).data.stale, false);

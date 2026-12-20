@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { start } from './helpers.js';
+import { start, advance } from './helpers.js';
 import { get as dbGet, all } from '../src/db.js';
 
 async function setup() {
@@ -73,7 +73,7 @@ test('an automatic workflow starts itself on the tick, once, and only when the f
   const { t, vid, gm } = await setup();
   const wf = (await t.f('POST', `/ventures/${vid}/workflows`, { name: 'Weekly summary', cadence: 'weekly', steps: [{ title: 'Read the venture summary', agent_id: gm.id, tool_name: 'venture.read_summary' }] })).data;
 
-  t.ctx.now = () => new Date(Date.now() + 8 * 864e5);
+  advance(t, 8);
   let r = (await t.f('POST', '/runtime/tick', {})).data;
   assert.deepEqual(r.started_workflows, [], 'a due workflow does not start itself unless asked to');
   const overview = (await t.f('GET', `/ventures/${vid}/workflows`)).data;

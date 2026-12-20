@@ -25,6 +25,13 @@ export const label = (s) => String(s ?? '').replace(/_/g, ' ')
 
 export const EM_RULE = '\u2014';
 
+/**
+ * An audit action read as a sentence rather than as the key it is stored under.
+ * The activity log keeps the raw key, because there the exact identifier is the
+ * point; everywhere else a person is skimming and "Task completed" is the fact.
+ */
+export const actionLabel = (a) => label(String(a ?? '').replace(/\./g, ' '));
+
 const TONE = { warn: 'warn', bad: 'bad', info: 'info', completed: 'ok', approved: 'ok', operating: 'ok', idle: 'ok', ok: 'ok', deployed: 'ok', active: 'ok', failed: 'bad', rejected: 'bad', critical: 'bad', high: 'bad', retired: 'bad', attention: 'warn', awaiting_approval: 'warn', pending: 'warn', changes_requested: 'warn', paused: 'warn', medium: 'warn', running: 'info', queued: 'info', building: 'info', testing: 'info', accepted: 'info', launch: 'info', validation: 'info', research: 'info' };
 export const badge = (s, text) => h('span', { class: `badge ${TONE[s] ?? ''}` }, text ?? label(s));
 
@@ -43,8 +50,12 @@ export function table(cols, rows, { onRow, empty = 'Nothing here yet.' } = {}) {
 export function kpi(labelText, value, sub, { def, na, mark, small } = {}) {
   const unavailable = na || value === 'Not available' || value === 'n/a';
   const shown = unavailable && (value === 'Not available' || value === 'n/a') ? EM_RULE : value;
+  // A figure is a figure. A phrase standing in for one ("None recorded") is a
+  // statement about the data, and setting it in the display face at full size
+  // made it shout louder than the numbers beside it.
+  const prose = !unavailable && typeof shown === 'string' && /\s/.test(shown) && !/\d/.test(shown);
   return h('div', { class: 'figure' },
-    h('div', { class: `value${small ? ' sm' : ''}${unavailable ? ' na' : ''}` }, shown,
+    h('div', { class: `value${small || prose ? ' sm' : ''}${unavailable || prose ? ' na' : ''}` }, shown,
       mark ? h('sup', null, String(mark)) : null),
     h('div', { class: 'label' }, labelText),
     sub ? h('div', { class: 'sub' }, sub) : null,

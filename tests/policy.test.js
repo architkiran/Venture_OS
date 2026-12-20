@@ -1,10 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { start } from './helpers.js';
+import { start, advance } from './helpers.js';
 import { all, get as dbGet } from '../src/db.js';
 
 const BRIEF = { product_purpose: 'Digest emails for release notes', user_roles: ['admin'], functional_requirements: ['send a weekly digest'], user_journeys: [], data_model_expectations: 'repos, digests', integrations: [], security_privacy_requirements: 'no PII beyond email', design_direction: 'plain', acceptance_criteria: ['a digest arrives'], testing_requirements: 'unit', deployment_expectations: 'single region' };
-const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+// Dates here are read back by the server from its own clock, so they are
+// built from the same one. Deriving them from Date.now() made the suite pass
+// or fail depending on how far the real date had drifted from the fixture.
+const BASE = new Date('2026-12-18T12:00:00Z').getTime();
+const day = (n) => new Date(BASE + n * 864e5).toISOString().slice(0, 10);
 
 async function setup(level = 3) {
   const t = await start();
@@ -102,7 +106,7 @@ test('a policy expires on its own, and revoking one takes effect at once', async
   const pol = (await t.f('POST', '/policies', { agent_id: agent.id, tool_name: 'aicompany.submit_brief', name: 'Short run', reason: 'A two day window for the launch push', max_per_day: 5, expires_on: day(2) })).data;
   assert.equal((await submit(null)).data.status, 'queued');
 
-  t.ctx.now = () => new Date(Date.now() + 3 * 864e5);
+  advance(t, 3);
   const after = (await submit(null)).data;
   assert.equal(after.status, 'awaiting_approval', 'an expired policy does not renew itself');
   assert.match((await t.f('GET', '/approvals')).data.find((a) => a.task_id === after.id).policy_note, /expired on/);

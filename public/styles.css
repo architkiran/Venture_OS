@@ -295,8 +295,11 @@ tbody td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--border); ve
 tbody tr:last-child td { border-bottom: 0; padding-bottom: 2px; }
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 th.num:last-child, td.num:last-child { padding-right: 0; }
-tbody td:last-child .row { flex-wrap: nowrap; justify-content: flex-end; gap: 6px; }
-thead th:last-child, tbody td:last-child { white-space: nowrap; width: 1%; padding-right: 0; }
+/* The last column is only an actions column when it holds controls. Applied
+   blind it also shrink-wrapped columns of text, which then ran off the card. */
+tbody td:last-child:has(.btn) .row { flex-wrap: nowrap; justify-content: flex-end; gap: 6px; }
+tbody td:last-child:has(.btn) { white-space: nowrap; width: 1%; padding-right: 0; }
+table:has(tbody td:last-child .btn) thead th:last-child { white-space: nowrap; width: 1%; padding-right: 0; }
 tbody tr { transition: background var(--dur-1) var(--ease); }
 tbody tr:hover { background: var(--surface-2); }
 
@@ -448,6 +451,11 @@ ul.tight li, ol.tight li { margin: 3px 0; }
   .top { padding-left: var(--margin); }
   .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .g3, .g2 { grid-template-columns: minmax(0, 1fr); }
+  /* The title keeps the first line to itself; the controls take the next one.
+     Held on one line they squeezed the heading down to a single letter. */
+  .page-head { flex-wrap: wrap; align-items: flex-start; }
+  .page-head > :last-child { flex: 1 1 100%; }
+  .page-head .row { flex-wrap: wrap; }
   h1 { font-size: 23px; }
   .figure .value { font-size: 25px; }
   .kv { grid-template-columns: minmax(0, 1fr); }
@@ -515,3 +523,23 @@ ul.tight li, ol.tight li { margin: 3px 0; }
   .wide-only { display: none; }
   .narrow-only { display: inline; }
 }
+
+/* ---------- container-aware density ---------- */
+
+/* A card does not know how wide the grid made it, so it asks. A label column
+   that works across a full-width card crushes the value inside a third of one. */
+.card { container-type: inline-size; }
+@container (max-width: 430px) {
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .kv dt { margin-top: 9px; }
+  .kv dt:first-of-type { margin-top: 0; }
+}
+
+/* Peer cards in a grid share a height, so a row of them reads as one band. */
+.g2, .g3 { align-items: stretch; }
+
+.nowrap { white-space: nowrap; }
+
+/* A long value is cut at the column edge with a mark that says so, and the
+   whole of it stays in the title. Running off the card said nothing. */
+.clip { display: block; max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,5 +1,21 @@
-import { h, badge, label, ago, modal, field, toast } from '../ui.js';
+import { h, badge, label, ago, modal, field, toast, actionLabel } from '../ui.js';
 import { get, post } from '../api.js';
+
+/**
+ * The last few things that happened, as a person would say them. Repeats are
+ * collapsed: three supplier records added in a row is one fact, not three, and
+ * listing it three times buries whatever else happened.
+ */
+function recentSummary(entries) {
+  if (!entries?.length) return h('span', { class: 'muted' }, 'No activity');
+  const runs = [];
+  for (const a of entries) {
+    const last = runs[runs.length - 1];
+    if (last && last.action === a.action) last.n += 1;
+    else runs.push({ action: a.action, at: a.at, n: 1 });
+  }
+  return runs.slice(0, 3).map((r, i) => h('span', null, i ? '; ' : '', actionLabel(r.action), r.n > 1 ? ` x${r.n}` : '', ' ', h('span', { class: 'muted' }, ago(r.at))));
+}
 
 export async function venturesPage(params, state) {
   const [list, me] = [await get('/ventures'), state.meta];
@@ -16,7 +32,7 @@ export async function venturesPage(params, state) {
       h('dt', null, 'Objective'), h('dd', null, v.primary_objective ?? 'Not set'),
       h('dt', null, 'Health'), h('dd', null, badge(v.health.level), ' ', h('span', { class: 'small muted' }, v.health.reason)),
       h('dt', null, 'Agents'), h('dd', null, v.agents.length ? v.agents.map((a) => a.name).join(', ') : 'None'),
-      h('dt', null, 'Recent'), h('dd', null, v.recent_activity.length ? v.recent_activity.map((a) => `${a.action} ${ago(a.at)}`).join('; ') : 'No activity')),
+      h('dt', null, 'Recent'), h('dd', null, recentSummary(v.recent_activity))),
     v.unknowns.length ? h('div', { class: 'small muted' }, `Unknowns from intake: ${v.unknowns.map((u) => u.replace(/_/g, ' ')).join(', ')}`) : null);
   draw();
   const founder = state.me.role === 'founder';

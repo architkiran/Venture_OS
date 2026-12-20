@@ -23,3 +23,14 @@ export async function start({ now = () => new Date('2026-12-18T12:00:00Z') } = {
 }
 
 export const TODAY = '2026-12-18';
+
+/**
+ * Move a context's clock forward by whole days from where it already is.
+ * Stepping from Date.now() instead makes the size of the step depend on how
+ * far the real date has drifted from the fixture, which is how a passing
+ * suite turns into a failing one overnight.
+ */
+export function advance(t, days) {
+  const to = t.ctx.now().getTime() + days * 864e5;
+  t.ctx.now = () => new Date(to);
+}
