@@ -9,18 +9,19 @@ import { tasksPage } from './pages/tasks.js';
 import { approvalsPage } from './pages/approvals.js';
 import { intelligencePage } from './pages/intelligence.js';
 import { settingsPage, activityPage } from './pages/settings.js';
+import { portfolioPage } from './pages/portfolio.js';
 
 const state = { me: null, meta: null, pending: 0, timer: null };
 const root = document.getElementById('app');
 
-const NAV = [['/', 'Command Centre'], ['/ventures', 'Ventures'], ['/agents', 'Agent Control Room'], ['/tasks', 'Tasks'], ['/approvals', 'Approvals'], ['/intelligence', 'Intelligence'], ['/activity', 'Activity log'], ['/settings', 'Integrations and settings']];
+const NAV = [['/', 'Command Centre'], ['/portfolio', 'Portfolio'], ['/ventures', 'Ventures'], ['/agents', 'Agent Control Room'], ['/tasks', 'Tasks'], ['/approvals', 'Approvals'], ['/intelligence', 'Intelligence'], ['/activity', 'Activity log'], ['/settings', 'Integrations and settings']];
 
 function route() {
   const hash = location.hash.replace(/^#/, '') || '/';
   const parts = hash.split('?')[0].split('/').filter(Boolean);
   if (!parts.length) return ['/', commandCentre, {}];
   if (parts[0] === 'v') return ['/ventures', workspace, { id: parts[1], tab: parts[2] ?? 'overview' }];
-  const map = { ventures: venturesPage, agents: agentsPage, tasks: tasksPage, approvals: approvalsPage, intelligence: intelligencePage, settings: settingsPage, activity: activityPage };
+  const map = { portfolio: portfolioPage, ventures: venturesPage, agents: agentsPage, tasks: tasksPage, approvals: approvalsPage, intelligence: intelligencePage, settings: settingsPage, activity: activityPage };
   const q = Object.fromEntries(new URLSearchParams(hash.split('?')[1] ?? ''));
   return map[parts[0]] ? ['/' + parts[0], map[parts[0]], q] : ['/', commandCentre, {}];
 }

@@ -31,6 +31,8 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `demo.js` | Counting and removing demo data |
 | `growth.js` | Cross-venture acquisition comparison |
 | `vendors.js` | Per-venture tools and subscriptions, and the suppliers bought by more than one venture |
+| `gates.js` | Stage criteria written in advance, evaluated from records, and the decisions that move a venture |
+| `capital.js` | Capital allocated to a venture and what it has drawn against it |
 | `incidents.js` | Incidents, timeline, measured response times |
 | `knowledge.js` | Knowledge sources and evidence citations |
 | `files.js` | Upload storage, checksums, safe serving |
@@ -38,6 +40,57 @@ Node 22, Express, Zod, built-in `node:sqlite`. A static front end in plain ES mo
 | `aicompany.js` | Brief schema and the mock and HTTP adapters |
 | `ventures.js` | Venture, intake and agent lifecycle |
 | `routes.js`, `server.js` | HTTP surface, static files, headers |
+
+## Stage gates and the decision to keep going
+
+A studio's real work is not running one business. It is deciding, repeatedly
+and under uncertainty, which businesses get the next month of attention and
+money. Three rules shape how that is recorded.
+
+**Criteria are written before the stage is attempted.** `createCriterion`
+refuses a criterion for a stage the venture has already left, because a target
+invented after the result is not a target, and a studio that moves its own
+goalposts learns nothing from eight ventures.
+
+**Whether a criterion is met is read, not asserted.** Each measure in
+`MEASURES` counts stored records: paying customers, active subscriptions, MRR,
+revenue, won deals, customer interviews, shipped releases. A measurable
+criterion cannot be marked met by hand, and the attempt is refused with the
+reason. Where nothing stored can settle it, the criterion is a `judgement`, and
+a named person records met or not met with at least a sentence saying what they
+saw. The spec's instruction is blunt about this, and the code holds the line:
+an idea is not validated because an agent likes it.
+
+**A venture can advance with criteria unmet, but not quietly.** Sometimes the
+target was wrong and the business is fine. `decide` refuses the advance until
+`acknowledge_unmet` is set, records which criteria were unmet, and keeps the
+evidence as it stood at the moment of the decision rather than as the numbers
+later became. A stage is no longer a field: `PATCH /ventures/:id` refuses a
+`stage` key and says where the decision goes instead. The AI Company engine
+moves stages too, and those go through `advanceFromSystem`, which writes the
+same record attributed to the system with the job as its evidence.
+
+A `stage_gate` decision can advance, revise, hold or stop. A
+`portfolio_review` can scale, hold, pause or stop. Pausing and stopping take
+effect immediately, and stopping cancels work in flight.
+
+## Capital
+
+`allocations` records money put behind a venture for a period. This is
+deliberately not a cash balance: the finance module refuses to show cash
+because nothing here is connected to a bank, and that refusal is right. What a
+studio can know without a bank feed is what it decided to spend and what has
+been spent against that decision, and both are records this system holds.
+
+Spend is counted only inside an allocation's own period and only in its own
+currency, because an expense in another currency is not covered by it and
+converting here would quietly invent a rate. Expenses falling outside every
+allocation are reported separately as money nobody budgeted.
+
+How long an allocation lasts is bounded by two things, and the nearer one
+wins: running out of money at the recorded rate, or reaching the date it was
+granted to. `months_limited_by` says which, because dividing remaining by burn
+alone reported sixty-five months against an allocation that expired in two.
 
 ## Autonomy policy
 

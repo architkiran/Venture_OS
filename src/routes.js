@@ -15,6 +15,8 @@ import { answer, QUESTIONS } from './intelligence.js';
 import { runChecks } from './checks.js';
 import { growthReview } from './growth.js';
 import { createVendor, updateVendor, listVendors, vendorView } from './vendors.js';
+import { createCriterion, judgeCriterion, deleteCriterion, criteriaFor, gateFor, decide as decideVenture, decisionsFor, MEASURES } from './gates.js';
+import { allocate, removeAllocation, capitalFor, capitalAcross } from './capital.js';
 import { incidentsOverview, openIncident, addIncidentUpdate, setIncidentStatus, SEVERITIES } from './incidents.js';
 import { knowledgeOverview, addSource, citeSource } from './knowledge.js';
 import { demoDataSummary, removeDemoData } from './demo.js';
@@ -343,6 +345,37 @@ export function buildRouter(ctx) {
   r.get('/agents/:id/calls', wrap((req) => { requireFounder(req.user); return all(ctx.db, 'SELECT id,task_id,tool_name,started_at,finished_at,error FROM tool_calls WHERE agent_id=? ORDER BY started_at DESC LIMIT 50', req.params.id); }));
 
   // ---------- operations workflows ----------
+  // Stage gates. Reading is open to anyone who can see the venture; writing a
+  // criterion or a decision is the founder's or a manager's call.
+  r.get('/ventures/:vid/gate', wrap((req) => gateFor(ctx, venture(req).id)));
+  r.get('/ventures/:vid/criteria', wrap((req) => criteriaFor(ctx, venture(req).id, req.query.stage || null)));
+  r.post('/ventures/:vid/criteria', wrap((req) => createCriterion(ctx, req.actor, venture(req, 'manage').id, req.body)));
+  r.post('/ventures/:vid/criteria/:id/judge', wrap((req) => {
+    const v = venture(req, 'manage');
+    const c = criteriaFor(ctx, v.id).find((x) => x.id === req.params.id);
+    if (!c) throw notFound('Criterion not found');
+    return judgeCriterion(ctx, req.actor, req.params.id, req.body);
+  }));
+  r.delete('/ventures/:vid/criteria/:id', wrap((req) => {
+    const v = venture(req, 'manage');
+    const c = criteriaFor(ctx, v.id).find((x) => x.id === req.params.id);
+    if (!c) throw notFound('Criterion not found');
+    return deleteCriterion(ctx, req.actor, req.params.id);
+  }));
+  r.get('/ventures/:vid/decisions', wrap((req) => decisionsFor(ctx, venture(req).id)));
+  r.post('/ventures/:vid/decisions', wrap((req) => decideVenture(ctx, req.actor, venture(req, 'manage').id, req.body)));
+  r.get('/measures', wrap(() => Object.entries(MEASURES).map(([key, m]) => ({ key, label: m.label, describes: m.describes, money: !!m.money }))));
+
+  // Capital. Amounts are money, so they sit behind the finance capability.
+  r.get('/ventures/:vid/capital', wrap((req) => capitalFor(ctx, venture(req, 'finance.read').id)));
+  r.post('/ventures/:vid/capital', wrap((req) => allocate(ctx, req.actor, venture(req, 'finance.write').id, req.body)));
+  r.delete('/ventures/:vid/capital/:id', wrap((req) => {
+    const v = venture(req, 'finance.write');
+    const a = capitalFor(ctx, v.id).allocations.find((x) => x.id === req.params.id);
+    if (!a) throw notFound('Allocation not found');
+    return removeAllocation(ctx, req.actor, req.params.id);
+  }));
+
   r.get('/ventures/:vid/vendors', wrap((req) => listVendors(ctx, venture(req, 'finance.read').id)));
   r.post('/ventures/:vid/vendors', wrap((req) => { const v = venture(req, 'finance.write'); return createVendor(ctx, req.actor, v.id, req.body); }));
   r.patch('/ventures/:vid/vendors/:id', wrap((req) => {
@@ -418,6 +451,12 @@ export function buildRouter(ctx) {
   r.post('/ventures/:vid/knowledge', wrap((req) => { const v = venture(req, 'evidence.write'); return addSource(ctx, req.actor, v.id, req.body); }));
   r.post('/ventures/:vid/evidence/:eid/source', wrap((req) => { const v = venture(req, 'evidence.write'); const b = z.object({ source_id: z.string().nullable().optional() }).parse(req.body); return citeSource(ctx, req.actor, v.id, req.params.eid, b.source_id ?? null); }));
 
+  // Where capital stands now, so a closed venture is not in it. Its spend is
+  // still in the export and the audit log.
+  r.get('/portfolio/capital', wrap((req) => capitalAcross(ctx, vis(req)
+    .filter((vid) => can(ctx, req.user, vid, 'finance.read'))
+    .map((vid) => get(ctx.db, 'SELECT * FROM ventures WHERE id=?', vid))
+    .filter((v) => v && v.status !== 'archived'))));
   r.get('/portfolio/growth', wrap((req) => growthReview(ctx, vis(req), { days: Number(req.query.days ?? 90) })));
 
   // ---------- data checks ----------

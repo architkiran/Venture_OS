@@ -7,7 +7,7 @@ import { notFound } from './context.js';
 const VENTURE_TABLES = [
   'products', 'requirements', 'roadmap_items', 'releases', 'deployments',
   'campaigns', 'campaign_results', 'contacts', 'deals', 'deal_events', 'tickets', 'ticket_messages',
-  'customers', 'subscriptions', 'revenue_records', 'expense_records', 'vendors',
+  'customers', 'subscriptions', 'revenue_records', 'expense_records', 'vendors', 'criteria', 'venture_decisions', 'allocations',
   'objectives', 'key_results', 'experiments', 'evidence', 'risks', 'documents', 'reports',
   'agents', 'policies', 'policy_uses', 'tasks', 'task_logs', 'task_dependencies', 'tool_calls', 'model_usage',
   'approvals', 'ai_company_jobs', 'workflows', 'workflow_steps', 'workflow_runs', 'notifications',

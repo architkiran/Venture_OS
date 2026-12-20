@@ -46,7 +46,10 @@ export function intakeVenture(ctx, actor, raw) {
 export function updateVenture(ctx, actor, vid, patch) {
   const v = get(ctx.db, 'SELECT * FROM ventures WHERE id=?', vid);
   if (!v) throw notFound('Venture not found');
-  const p = z.object({ name: z.string().min(2).optional(), description: z.string().optional(), stage: z.enum(STAGES).optional(), status: z.enum(STATUSES).optional(),
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'stage')) {
+    throw conflict('A stage is the result of a decision, not a field. Record the decision at /ventures/:id/decisions and the stage follows from it.');
+  }
+  const p = z.object({ name: z.string().min(2).optional(), description: z.string().optional(), status: z.enum(STATUSES).optional(),
     primary_objective: z.string().optional(), monthly_budget_cents: z.number().int().nonnegative().optional(), max_open_tasks: z.number().int().min(1).max(500).optional() }).parse(patch);
   if (v.status === 'archived' && p.status && p.status !== 'archived') throw conflict('Archived ventures cannot be reopened in the MVP');
   const keys = Object.keys(p);

@@ -10,11 +10,15 @@
   "scripts": {
     "start": "node --no-warnings src/server.js",
     "seed": "node --no-warnings src/seed.js",
-    "test": "node --no-warnings --test tests/*.test.js"
+    "test": "node --no-warnings --test tests/*.test.js",
+    "smoke": "node --no-warnings tests/smoke.mjs"
   },
   "dependencies": {
     "express": "^4.21.0",
     "motion": "^12.0.0",
     "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
   }
 }

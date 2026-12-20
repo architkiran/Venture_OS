@@ -202,6 +202,7 @@ html[data-theme="dark"] .nav a:hover { background: rgba(255, 255, 255, 0.05); }
 .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
 .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; }
+.g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch; }
 
 .page-head {
   display: flex; justify-content: space-between; align-items: flex-end; gap: var(--gutter);
@@ -449,7 +450,7 @@ ul.tight li, ol.tight li { margin: 3px 0; }
   .side.open { transform: none; }
   .btn.sidebtn { display: inline-flex; }
   .top { padding-left: var(--margin); }
-  .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g4, .g5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .g3, .g2 { grid-template-columns: minmax(0, 1fr); }
   /* The title keeps the first line to itself; the controls take the next one.
      Held on one line they squeezed the heading down to a single letter. */
@@ -496,7 +497,27 @@ ul.tight li, ol.tight li { margin: 3px 0; }
 .results a { display: flex; gap: var(--u); padding: 7px 10px; border-radius: var(--r-sm); color: var(--ink); font-size: 13.5px; }
 .results a:hover { background: var(--primary-soft); text-decoration: none; }
 .results .empty { padding: 10px; }
-.scroll { overflow-x: auto; }
+/* A table wider than its card scrolls, and says so. The shadows are painted
+   by the scroll container itself, so they appear only on the side that has
+   content off screen and fade out as you reach the end. */
+.scroll {
+  overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--surface) 30%, color-mix(in srgb, var(--surface), transparent)) left center,
+    linear-gradient(to left, var(--surface) 30%, color-mix(in srgb, var(--surface), transparent)) right center,
+    radial-gradient(farthest-side at 0 50%, rgba(17, 22, 32, 0.14), transparent) left center,
+    radial-gradient(farthest-side at 100% 50%, rgba(17, 22, 32, 0.14), transparent) right center;
+  background-repeat: no-repeat;
+  background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+html[data-theme="dark"] .scroll {
+  background-image:
+    linear-gradient(to right, var(--surface) 30%, color-mix(in srgb, var(--surface), transparent)),
+    linear-gradient(to left, var(--surface) 30%, color-mix(in srgb, var(--surface), transparent)),
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.5), transparent),
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.5), transparent);
+}
 
 /* ---------- remaining pieces ---------- */
 

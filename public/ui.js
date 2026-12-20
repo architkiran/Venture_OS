@@ -70,8 +70,8 @@ export function notes(items, start = 1) {
 }
 
 /** A block of figures over the notes that qualify them. `start` keeps the numbering running down a page. */
-export function figures(children, noteItems, start = 1) {
-  return h('div', { class: 'figures' }, h('div', { class: 'grid g4' }, children), notes(noteItems ?? [], start));
+export function figures(children, noteItems, start = 1, cols = 4) {
+  return h('div', { class: 'figures' }, h('div', { class: `grid g${cols}` }, children), notes(noteItems ?? [], start));
 }
 
 export function field(labelText, input, hint) {

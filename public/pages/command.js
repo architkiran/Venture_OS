@@ -5,7 +5,10 @@ const dash = (text) => h('span', { class: 'na-rule', title: text }, EM_RULE);
 
 export async function commandCentre(params) {
   const days = Number(params.days ?? sessionStorage.getItem('vos-days') ?? 30);
-  const o = await get(`/portfolio/overview?days=${days}`);
+  const [o, due] = await Promise.all([
+    get(`/portfolio/overview?days=${days}`),
+    get('/intelligence/decisions_due').catch(() => null),
+  ]);
   const f = o.finance;
   const cur = Object.keys(f.revenue.by_currency)[0] ?? 'USD';
   const range = h('select', { 'aria-label': 'Time range', onchange: (e) => { sessionStorage.setItem('vos-days', e.target.value); location.hash = '#/?days=' + e.target.value; } }, [7, 30, 90, 365].map((d) => h('option', { value: d, selected: d === days }, `Last ${d} days`)));
@@ -38,10 +41,19 @@ export async function commandCentre(params) {
       kpi('Awaiting your decision', String(o.approvals_pending), o.approvals_pending ? h('a', { href: '#/approvals' }, 'Open the approvals inbox') : 'Nothing is waiting on you.', { small: true }),
       kpi('Open tasks', String((o.tasks.running ?? 0) + (o.tasks.queued ?? 0) + (o.tasks.awaiting_approval ?? 0)),
         `${o.tasks.running ?? 0} running, ${o.tasks.failed ?? 0} failed`, { small: true }),
+      kpi('Ventures needing a decision', due ? String(due.evidence.length) : 'Not available',
+        due
+          ? (due.evidence.length
+            ? h('a', { href: '#/portfolio' }, 'Open the portfolio view')
+            : 'Every venture has been looked at recently.')
+          : 'The portfolio question could not be read.',
+        { small: true, na: !due, mark: 7 }),
     ], [
       'Active customers: customers marked active across the ventures you can see. Growth needs two periods of records, so it is not shown for a single one.',
       `Cash balance: ${f.cash_balance.reason} It appears once a verified financial account is connected, and not before.`,
-    ], 5),
+      null, null,
+      'Ventures needing a decision: no decision recorded in 90 days, or a criterion past its date. It counts days, and says nothing about whether a venture is working.',
+    ], 5, 5),
 
     h('div', { class: 'grid g2' },
       h('div', { class: 'card' },

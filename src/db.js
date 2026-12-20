@@ -287,6 +287,43 @@ CREATE TABLE IF NOT EXISTS workflow_run_steps (
   task_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY (run_id, step_id)
 );
 
+CREATE TABLE IF NOT EXISTS criteria (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id),
+  stage TEXT NOT NULL, title TEXT NOT NULL,
+  measure TEXT NOT NULL CHECK (measure IN ('paying_customers','active_subscriptions','mrr_cents','revenue_cents','won_deals','customer_interviews','shipped_releases','judgement')),
+  comparator TEXT NOT NULL DEFAULT 'at_least' CHECK (comparator IN ('at_least','at_most')),
+  target_value INTEGER, currency TEXT, due_on TEXT,
+  judged TEXT CHECK (judged IN ('met','not_met')), judged_note TEXT, judged_by TEXT REFERENCES users(id), judged_at TEXT,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS criteria_venture ON criteria (venture_id, stage);
+
+CREATE TABLE IF NOT EXISTS venture_decisions (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id),
+  kind TEXT NOT NULL CHECK (kind IN ('stage_gate','portfolio_review')),
+  from_stage TEXT NOT NULL, to_stage TEXT,
+  decision TEXT NOT NULL CHECK (decision IN ('advance','revise','hold','scale','pause','stop')),
+  rationale TEXT NOT NULL,
+  unmet_acknowledged INTEGER NOT NULL DEFAULT 0,
+  evidence_json TEXT NOT NULL,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  -- No foreign key: the build engine advances stages too, and the system is
+  -- not a row in users.
+  decided_by TEXT NOT NULL, decided_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS decisions_venture ON venture_decisions (venture_id, decided_at);
+
+CREATE TABLE IF NOT EXISTS allocations (
+  id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id),
+  amount_cents INTEGER NOT NULL, currency TEXT NOT NULL,
+  period_start TEXT NOT NULL, period_end TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS allocations_venture ON allocations (venture_id, period_start);
+
 CREATE TABLE IF NOT EXISTS vendors (
   id TEXT PRIMARY KEY, venture_id TEXT NOT NULL REFERENCES ventures(id),
   name TEXT NOT NULL, normalized_name TEXT NOT NULL,

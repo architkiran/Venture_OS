@@ -3,6 +3,8 @@ import { bootstrap } from './app.js';
 import { all, get, run, id, json } from './db.js';
 import { createVenture, updateAgent } from './ventures.js';
 import { createVendor } from './vendors.js';
+import { createCriterion, judgeCriterion, decide } from './gates.js';
+import { allocate } from './capital.js';
 import { createTask } from './tasks.js';
 import { addRevenue, addExpense } from './finance.js';
 import { createUser, addMember } from './auth.js';
@@ -175,6 +177,40 @@ export async function seedDemo(ctx) {
 
   const u = createUser(ctx, { email: 'demo.marketing@local', name: 'Demo Marketer', role: 'member' });
   run(ctx.db, 'UPDATE users SET is_demo=1 WHERE id=?', u.user.id);
+  // Capital and gates. RouteWise is the interesting case: it sits at validation
+  // with a criterion it has not met and a date that has gone, which is exactly
+  // the situation a studio has to decide about rather than drift through.
+  const allocFor = (v, cents, start, end, note) => {
+    const a = allocate(ctx, actor, v.id, { amount_cents: cents, currency: 'USD', period_start: start, period_end: end, note });
+    run(ctx.db, 'UPDATE allocations SET is_demo=1 WHERE id=?', a.id);
+  };
+  const half = (d) => new Date(ctx.now().getTime() + d * 864e5).toISOString().slice(0, 10);
+  allocFor(ventures.trace, 6000000, half(-120), half(60), 'Demo: operating budget through the pilot push');
+  allocFor(ventures.ledger, 3000000, half(-90), half(90), 'Demo: keep-the-lights-on budget');
+  allocFor(ventures.route, 1500000, half(-60), half(30), 'Demo: validation budget');
+
+  const criterion = (v, body, judge = null) => {
+    const c = createCriterion(ctx, actor, v.id, body);
+    run(ctx.db, 'UPDATE criteria SET is_demo=1 WHERE id=?', c.id);
+    if (judge) judgeCriterion(ctx, actor, c.id, judge);
+    return c;
+  };
+  criterion(ventures.trace, { stage: 'operating', title: 'Demo: ten paying customers', measure: 'paying_customers', target_value: 10 });
+  criterion(ventures.trace, { stage: 'operating', title: 'Demo: MRR above $500', measure: 'mrr_cents', target_value: 50000 });
+  criterion(ventures.ledger, { stage: 'operating', title: 'Demo: MRR above $2,000', measure: 'mrr_cents', target_value: 200000 });
+  criterion(ventures.route, { stage: 'validation', title: 'Demo: eight customer interviews', measure: 'customer_interviews', target_value: 8, due_on: half(-10) });
+  criterion(ventures.route, { stage: 'validation', title: 'Demo: one paid pilot agreed', measure: 'won_deals', target_value: 1, due_on: half(-10) });
+  criterion(ventures.route, { stage: 'validation', title: 'Demo: couriers describe the problem unprompted', measure: 'judgement' },
+    { judged: 'met', note: 'Demo: four of six interviewees raised route rework before being asked about it.' });
+
+  // One recorded review, so the decision log is not empty on a first look.
+  const firstReview = decide(ctx, actor, ventures.ledger.id, {
+    kind: 'portfolio_review', decision: 'hold',
+    rationale: 'Demo: churn is the only thing that matters here this quarter. Holding spend flat until the retention work lands.',
+    acknowledge_unmet: true,
+  });
+  run(ctx.db, 'UPDATE venture_decisions SET is_demo=1 WHERE id=?', firstReview.id);
+
   // Suppliers. Three of these are bought by more than one venture, which is
   // what makes the portfolio's shared-capability question answerable.
   const supplier = (v, name, category, billing, cents, extra = {}) => {

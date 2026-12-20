@@ -1,6 +1,10 @@
 import { all, get } from './db.js';
 import { verifyChain } from './audit.js';
 import { dayOf, addDays } from './reports.js';
+import { criteriaFor } from './gates.js';
+
+/** One criterion's current state, without re-reading the whole venture each time. */
+const criterionState = (ctx, v, c) => criteriaFor(ctx, v.id, c.stage).find((x) => x.id === c.id) ?? { ...c, state: 'not_met' };
 
 /**
  * Each check looks for a contradiction or a stale state in stored records. None of them judges the
@@ -158,6 +162,63 @@ const CHECKS = [
     means: 'Demo ventures and records are mixed in with real ones. Every figure that includes them is labelled, but they are not yours.',
     action: 'Remove it from Integrations and settings once you no longer need it.',
     find: (ctx) => { const n = get(ctx.db, 'SELECT COUNT(*) n FROM ventures WHERE is_demo=1').n; return n ? [{ label: `${n} demo venture(s) and their records`, entity_type: 'venture', entity_id: 'demo' }] : []; },
+  },
+  {
+    key: 'criterion_overdue_unmet', severity: 'warn', scope: 'venture',
+    title: 'A criterion is past its date and still not met',
+    means: 'Something the venture set itself to prove by a date has not been proved, and the date has gone. Nobody has recorded a decision about it either way.',
+    action: 'Record a decision on the Gate tab: advance and acknowledge it, revise the target, or stop.',
+    find: (ctx, v, today) => all(ctx.db, `SELECT * FROM criteria WHERE venture_id=? AND stage=? AND due_on IS NOT NULL AND due_on < ?`, v.id, v.stage, today)
+      .map((c) => criterionState(ctx, v, c))
+      .filter((c) => c.state !== 'met')
+      .map((c) => ({ label: `${c.title} was due ${c.due_on}`, entity_type: 'criterion', entity_id: c.id })),
+  },
+  {
+    key: 'stage_without_criteria', severity: 'info', scope: 'venture',
+    title: 'A venture is in a stage with nothing written down to prove',
+    means: 'Nothing records what this stage is meant to establish, so when it ends there is no way to say whether it worked.',
+    action: 'Write the criteria for this stage before the work, not after it.',
+    // A week's grace. Flagging a venture the moment it is created would make
+    // this check noise, and a check people learn to ignore is worse than none.
+    find: (ctx, v, today) => (v.status === 'paused'
+      || dayOf(v.created_at) > addDays(today, -7)
+      || get(ctx.db, 'SELECT COUNT(*) n FROM criteria WHERE venture_id=? AND stage=?', v.id, v.stage).n > 0
+      ? []
+      : [{ label: `${v.name} has been in ${v.stage} for over a week with no criteria`, entity_type: 'venture', entity_id: v.id }]),
+  },
+  {
+    key: 'no_decision_in_90_days', severity: 'warn', scope: 'venture',
+    title: 'No decision has been recorded about this venture for 90 days',
+    means: 'A studio that never revisits a venture is not choosing to continue it, only failing to stop it. Attention and money keep going somewhere nobody has looked at in three months.',
+    action: 'Record a portfolio review: scale, hold, pause or stop, with the reason.',
+    find: (ctx, v, today) => {
+      const last = get(ctx.db, 'SELECT decided_at FROM venture_decisions WHERE venture_id=? ORDER BY decided_at DESC LIMIT 1', v.id);
+      const since = last ? dayOf(last.decided_at) : dayOf(v.created_at);
+      if (since > addDays(today, -90)) return [];
+      return [{ label: last ? `Last decision ${since}` : `No decision since the venture was created on ${since}`, entity_type: 'venture', entity_id: v.id }];
+    },
+  },
+  {
+    key: 'allocation_overspent', severity: 'warn', scope: 'venture',
+    title: 'An allocation has been spent past its amount',
+    means: 'Recorded expenses inside the period exceed what was allocated for it. This is about a decision being exceeded, not about a bank balance.',
+    action: 'Either raise the allocation deliberately or find what is being charged to this venture that should not be.',
+    find: (ctx, v) => all(ctx.db, `SELECT a.*, (SELECT COALESCE(SUM(e.amount_cents),0) FROM expense_records e
+        WHERE e.venture_id=a.venture_id AND e.currency=a.currency AND e.occurred_on>=a.period_start AND e.occurred_on<=a.period_end) spent
+      FROM allocations a WHERE a.venture_id=?`, v.id)
+      .filter((a) => a.spent > a.amount_cents)
+      .map((a) => ({ label: `${a.period_start} to ${a.period_end}: ${a.spent / 100} spent of ${a.amount_cents / 100} ${a.currency}`, entity_type: 'allocation', entity_id: a.id })),
+  },
+  {
+    key: 'operating_without_allocation', severity: 'info', scope: 'venture',
+    title: 'A venture is spending with nothing allocated to it',
+    means: 'Expenses are recorded against this venture and no allocation covers today, so nothing says how much it was meant to cost.',
+    action: 'Record an allocation on the Capital tab, or accept that this venture has no budget of record.',
+    find: (ctx, v, today) => {
+      const spending = get(ctx.db, 'SELECT COUNT(*) n FROM expense_records WHERE venture_id=?', v.id).n > 0;
+      const covered = get(ctx.db, 'SELECT COUNT(*) n FROM allocations WHERE venture_id=? AND period_start<=? AND period_end>=?', v.id, today, today).n > 0;
+      return spending && !covered ? [{ label: `${v.name} records expenses with no allocation covering ${today}`, entity_type: 'venture', entity_id: v.id }] : [];
+    },
   },
 ];
 

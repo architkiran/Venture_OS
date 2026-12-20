@@ -2,6 +2,7 @@ import { all, get } from './db.js';
 import { summarize } from './finance.js';
 import { addDays, dayOf } from './reports.js';
 import { sharedCapabilities } from './vendors.js';
+import { gateFor } from './gates.js';
 
 /** Cents to a readable amount, for a sentence rather than a column. */
 const fmt = (cents, currency) => `${(cents / 100).toLocaleString('en-US', { style: 'currency', currency, maximumFractionDigits: 0 })}`;
@@ -18,6 +19,7 @@ export const QUESTIONS = [
   { key: 'biggest_risks', label: 'What are the biggest portfolio risks?' },
   { key: 'this_week', label: 'What should the founder prioritise this week?' },
   { key: 'shared_capabilities', label: 'Which shared capabilities could reduce costs?' },
+  { key: 'decisions_due', label: 'Which ventures are overdue a decision?' },
 ];
 
 export function answer(ctx, key, ventureIds, endDate = dayOf(ctx.iso())) {
@@ -105,6 +107,38 @@ export function answer(ctx, key, ventureIds, endDate = dayOf(ctx.iso())) {
       .map((r) => ({ risk: link('risk', r.id, r.title), venture: r.venture_id ? link('venture', r.venture_id, r.vname) : null, severity: r.severity, needs_professional_review: !!r.needs_professional_review }));
     return out(rows.length ? `${rows.length} open risks; most severe: "${rows[0].risk.label}" (${rows[0].severity}).` : 'No open risks are registered. That is not evidence of no risk.', rows);
   }
+  if (key === 'decisions_due') {
+    // A venture nobody has revisited is being continued by default rather than
+    // by choice, which is the failure mode a studio drifts into. This counts
+    // days, nothing more: it does not say which of them should be stopped.
+    const rows = ventureIds
+      .map((vid) => get(ctx.db, 'SELECT * FROM ventures WHERE id=?', vid))
+      .filter((v) => v && v.status !== 'archived')
+      .map((v) => {
+        const last = get(ctx.db, 'SELECT decision, decided_at FROM venture_decisions WHERE venture_id=? ORDER BY decided_at DESC LIMIT 1', v.id);
+        const since = last?.decided_at ?? v.created_at;
+        const days = Math.floor((ctx.now().getTime() - new Date(since).getTime()) / 864e5);
+        const g = gateFor(ctx, v.id);
+        return {
+          venture: { type: 'venture', id: v.id, label: v.name },
+          stage: v.stage,
+          days_since_decision: days,
+          last_decision: last?.decision ?? null,
+          criteria_met: g.criteria.length ? `${g.met_count} of ${g.criteria.length}` : null,
+          overdue_criteria: g.unmet.filter((c) => c.overdue).length,
+        };
+      })
+      .filter((r) => r.days_since_decision >= 90 || r.overdue_criteria > 0)
+      .sort((a, b) => b.days_since_decision - a.days_since_decision);
+
+    const caveats = [
+      'Counted from the last recorded decision, or from when the venture was created if there has never been one.',
+      'This says nothing about whether any of these ventures is working. It says nobody has looked.',
+    ];
+    if (!rows.length) return out('Every live venture has been decided on in the last 90 days with no criteria past their date.', [], caveats);
+    return out(`${rows.length} venture(s) need a decision: none recorded in 90 days, or a criterion is past its date.`, rows, caveats);
+  }
+
   if (key === 'shared_capabilities') {
     const s = sharedCapabilities(ctx, ventureIds);
     if (!s.compared) return out('No supplier records exist yet, so nothing can be compared.', [], s.notes);

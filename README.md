@@ -28,12 +28,16 @@ This is the first narrow release (MVP) from the master prompt. It is a working a
 - File storage: uploads attached to a venture or a document, checksummed, stored under their row id rather than the name they arrived with. Anything that is not an image, a PDF or plain text is served as a download, so nothing uploaded can run on this origin.
 - A Growth Director, the fifth portfolio agent, comparing acquisition channels and cost per won deal across ventures, within one currency at a time.
 - Operations: automatic backups every 24 hours, retention periods you set per record type, a CSRF token on cookie-authenticated writes, a founder-only metrics endpoint, and one structured JSON log line per request.
+- Stage gates. Each stage carries criteria written down before it is attempted, counted from stored records rather than asserted: paying customers, MRR, won deals, customer interviews, releases shipped. A measurable criterion cannot be ticked by hand. Where nothing stored can settle it, a named person records met or not met and what they saw. A venture can still advance with criteria unmet, but the decision has to acknowledge them in writing and the evidence is frozen as it stood at the time. A stage is no longer a field you can set; it is the result of a recorded decision, and the build engine's own stage moves leave the same record.
+- Portfolio reviews: scale, hold, pause or close, with the reason. Pausing and closing take effect at once and closing cancels work in flight.
+- Capital allocation per venture: an amount for a period, what has been spent inside it, what remains, the monthly rate, and how long it lasts. Bounded by whichever comes first, the money or the end date. Labelled as allocated capital throughout, never as cash, because nothing here is connected to a bank.
+- A Portfolio page putting every live venture on one row: stage, criteria met, criteria past their date, allocated, remaining, months left, and how long since anyone decided anything. Nothing on it is ranked or recommended.
 - Tools and subscriptions, recorded per venture, which is what lets the portfolio answer which suppliers are bought more than once. Suppliers are matched by name across ventures, usage-priced and free tools carry no monthly figure and stay out of the totals, and the answer reports recorded spend as exposure rather than claiming a saving, because what a single contract would cost is not in this system.
-- Data checks: fifteen reconciliation checks that look for contradictions and stale states across every record, such as money in a currency with no exchange rate, a customer who churned before they started, an active subscription with no payment in 45 days, a must-have requirement citing no evidence, or an agent at level 3 with no policy in force. Each one says what it means and what to do, changes nothing, and reports itself as passed when it finds nothing, so silence always means it ran.
+- Data checks: twenty-three reconciliation checks that look for contradictions and stale states across every record, such as money in a currency with no exchange rate, a customer who churned before they started, an active subscription with no payment in 45 days, a must-have requirement citing no evidence, or an agent at level 3 with no policy in force. Each one says what it means and what to do, changes nothing, and reports itself as passed when it finds nothing, so silence always means it ran.
 - Export: a JSON copy of everything you can see, including the venture history and whether the audit chain verified at the time, plus CSV for revenue and expenses. No password hash, session token or credential value is included.
 - Demo data removal: one founder action that deletes every demo venture and row, counted per table beforehand, leaving your own records untouched. The audit log keeps its record of the demo data, because removing entries would break the hash chain.
 - Objectives and key results, experiments (a result needs a measured value), risks, documents.
-- Portfolio Intelligence: eight fixed questions answered from stored data, each saying what is missing, and each naming how many records it compared. The attention ranking counts unanswered tickets, deals closing soon and stuck workflow runs alongside approvals, failed tasks and risks, and shows every term of the score.
+- Portfolio Intelligence: nine fixed questions answered from stored data, each saying what is missing, and each naming how many records it compared. The ninth is which ventures are overdue a decision, which counts days and deliberately says nothing about whether any of them is working. The attention ranking counts unanswered tickets, deals closing soon and stuck workflow runs alongside approvals, failed tasks and risks, and shows every term of the score.
 - AI Company adapter with a local mock and a generic HTTP adapter. See `docs/AI_COMPANY_INTEGRATION.md`.
 - Light and dark themes, responsive layout, global search, quick command (Ctrl+K). The interface is built on three steps of elevation; motion answers an action and is disabled entirely under `prefers-reduced-motion`.
 
@@ -65,8 +69,16 @@ On first start the founder token is printed once. Only its hash is stored. To ch
 Environment variables: `PORT` (default 4600, chosen to stay out of the way of whatever else you run on 3000; if it is taken the server says so and tells you what to run instead), `HOST` (default 127.0.0.1), `VENTURE_OS_DB` (default `venture-os.db`), `VENTURE_OS_FOUNDER_TOKEN`, `VENTURE_OS_FOUNDER_EMAIL`, `NODE_ENV=production` (adds the Secure cookie flag; put it behind HTTPS).
 
 ```sh
-npm test         # 25 behaviour tests against the real HTTP API
+npm test         # 140 behaviour tests against the real HTTP API
+npm run smoke    # drives every page in a real browser, desktop and phone
 ```
+
+`npm test` needs nothing but Node. `npm run smoke` loads all nine top-level
+pages and all eighteen workspace tabs at two viewport sizes, signs in for real,
+and fails on a page error, a console error, a blank page, an `[object Object]`
+on screen, anything overflowing the viewport, or motion that ignores
+`prefers-reduced-motion`. It drives whatever Chrome is already installed rather
+than downloading one; set `CHROME` if it is somewhere unusual.
 
 ## Deploying it
 

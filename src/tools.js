@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { all, get, run, id, json } from './db.js';
 import { audit } from './audit.js';
+import { advanceFromSystem } from './gates.js';
 import { summarize } from './finance.js';
 import { generateWeekly, generatePortfolioBriefing, addDays, dayOf } from './reports.js';
 import { createTask, ApprovalContext } from './tasks.js';
@@ -172,7 +173,8 @@ export const TOOLS = {
       const jid = id();
       const appr = get(ctx.db, 'SELECT id FROM approvals WHERE task_id=? AND status=\'approved\'', task.id);
       run(ctx.db, 'INSERT INTO ai_company_jobs (id,venture_id,approval_id,task_id,external_id,adapter,brief_json,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)', jid, task.venture_id, appr?.id ?? null, task.id, externalId, adapter.name, json(i.brief), 'accepted', ctx.iso());
-      run(ctx.db, `UPDATE ventures SET stage='build_handoff', status='building', updated_at=? WHERE id=?`, ctx.iso(), task.venture_id);
+      advanceFromSystem(ctx, task.venture_id, 'build_handoff', 'A build brief was submitted to the AI Company engine.', { job_id: jid, external_id: externalId });
+      run(ctx.db, `UPDATE ventures SET status='building', updated_at=? WHERE id=?`, ctx.iso(), task.venture_id);
       audit(ctx, { actor, venture_id: task.venture_id, action: 'aicompany.submitted', entity_type: 'ai_company_job', entity_id: jid, detail: { adapter: adapter.name, external_id: externalId } });
       return { job_id: jid, external_id: externalId, adapter: adapter.name };
     },
@@ -191,7 +193,8 @@ export const TOOLS = {
         run(ctx.db, 'UPDATE ai_company_jobs SET status=?, handover_json=?, poll_count=poll_count+1, last_polled_at=? WHERE id=?', r.status, r.handover ? json(r.handover) : null, ctx.iso(), j.id);
         let release = null;
         if (r.status === 'deployed') {
-          run(ctx.db, `UPDATE ventures SET stage='launch_readiness', status='launch', updated_at=? WHERE id=?`, ctx.iso(), task.venture_id);
+          advanceFromSystem(ctx, task.venture_id, 'launch_readiness', 'The AI Company engine reported the build deployed.', { job_id: j.id, external_id: j.external_id });
+          run(ctx.db, `UPDATE ventures SET status='launch', updated_at=? WHERE id=?`, ctx.iso(), task.venture_id);
           release = releaseFromAiCompany(ctx, actor, j, r.handover ?? null);
         }
         audit(ctx, { actor, venture_id: task.venture_id, action: 'aicompany.status', entity_type: 'ai_company_job', entity_id: j.id, detail: { status: r.status } });

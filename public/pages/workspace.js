@@ -1,13 +1,13 @@
 import { h, kpi, table, badge, money, moneyMap, ago, label, modal, field, toast, lineChart, actionLabel } from '../ui.js';
 import { get, post, patch, del } from '../api.js';
 
-const TABS = [['overview', 'Overview'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['marketing', 'Marketing'], ['sales', 'Sales pipeline'], ['support', 'Support'], ['operations', 'Operations'], ['customers', 'Customers'], ['finance', 'Finance'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
+const TABS = [['overview', 'Overview'], ['gate', 'Gate and decisions'], ['strategy', 'Strategy and plan'], ['research', 'Research and evidence'], ['product', 'Product and engineering'], ['marketing', 'Marketing'], ['sales', 'Sales pipeline'], ['support', 'Support'], ['operations', 'Operations'], ['customers', 'Customers'], ['finance', 'Finance'], ['capital', 'Capital'], ['tasks', 'Tasks'], ['agents', 'Agents'], ['documents', 'Documents'], ['reports', 'Reports'], ['activity', 'Activity'], ['settings', 'Settings']];
 const PLANNED = [['analytics', 'Product analytics']];
 
 export async function workspace({ id, tab }, state) {
   const v = await get(`/ventures/${id}`);
   const body = h('div', null);
-  const view = { overview, strategy, research, product, marketing, sales, support, operations, customers, finance, tasks, agents, documents, reports, activity, settings }[tab];
+  const view = { overview, gate, capital, strategy, research, product, marketing, sales, support, operations, customers, finance, tasks, agents, documents, reports, activity, settings }[tab];
   if (view) body.append(await view(v, state));
   else if (PLANNED.some(([k]) => k === tab)) body.append(h('div', { class: 'card' }, h('h2', null, PLANNED.find(([k]) => k === tab)[1]), h('p', { class: 'muted' }, 'Planned. This section has no backend yet, so it is not shown as working. Related work can already be tracked in Tasks and Documents.')));
   else body.append(h('div', { class: 'empty' }, 'Unknown section'));
@@ -681,4 +681,217 @@ async function settings(v) {
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Venture settings')), dl([['Stage', label(v.stage)], ['Status', label(v.status)], ['Monthly budget (cents)', String(v.monthly_budget_cents)], ['Open task limit', String(v.max_open_tasks)]]),
       v.caps.manage ? h('div', { class: 'row', style: 'margin-top:12px' }, h('select', { id: 'st' }, ['research', 'validation', 'building', 'launch', 'operating', 'paused', 'archived'].map((s) => h('option', { value: s, selected: s === v.status }, label(s)))), h('button', { class: 'btn', onclick: async () => { const s = document.getElementById('st').value; if (s === 'archived' && !confirm('Archive this venture? Open tasks that have not started will be cancelled. It cannot be reopened in this version.')) return; await patch(`/ventures/${v.id}`, { status: s }); rerender(); } }, 'Change status')) : null),
     h('div', { class: 'card' }, h('header', null, h('h2', null, 'Members')), table([{ title: 'Name', key: 'name' }, { title: 'Email', key: 'email' }, { title: 'Role', render: (m) => label(m.role) }], members, { empty: 'Founder only. Add collaborators from Integrations and settings.' })));
+}
+
+/* ---------- Gate and decisions ---------- */
+
+const STATE_TONE = { met: 'ok', not_met: 'bad', awaiting_judgement: 'warn' };
+const STATE_WORD = { met: 'Met', not_met: 'Not met', awaiting_judgement: 'Needs a person' };
+
+/**
+ * What stands between this venture and the next stage, and what was decided
+ * last time. The point of the page is that the targets were written before the
+ * result, so the comparison means something.
+ */
+async function gate(v) {
+  const [g, measures] = await Promise.all([get(`/ventures/${v.id}/gate`), get('/measures')]);
+  const canManage = v.caps.manage;
+  const target = (c) => {
+    if (c.measure === 'judgement') return h('span', { class: 'na-rule', title: 'A person decides this one' }, '\u2014');
+    const n = c.currency ? money(c.target_value, c.currency) : String(c.target_value);
+    return `${c.comparator === 'at_most' ? 'at most' : 'at least'} ${n}`;
+  };
+  const actual = (c) => {
+    if (c.actual_value == null) return h('span', { class: 'na-rule', title: c.basis }, '\u2014');
+    return c.currency ? money(c.actual_value, c.currency) : String(c.actual_value);
+  };
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'grid g4' },
+      kpi('Stage', label(v.stage), g.next_stage ? `Next is ${label(g.next_stage)}` : 'The last stage'),
+      kpi('Criteria met', g.criteria.length ? `${g.met_count} of ${g.criteria.length}` : 'None recorded',
+        g.criteria.length ? 'For this stage only' : 'Nothing here can say whether this stage worked', { na: !g.criteria.length }),
+      kpi('Can advance cleanly', g.can_advance_cleanly ? 'Yes' : 'No',
+        g.can_advance_cleanly ? 'Every criterion for this stage is met' : 'You can still advance, but it has to be acknowledged'),
+      kpi('Last decision', g.last_decision ? label(g.last_decision.decision) : 'Never',
+        g.last_decision ? ago(g.last_decision.decided_at) : 'Nothing has been decided about this venture', { na: !g.last_decision })),
+
+    h('div', { class: 'card' },
+      h('header', null, h('h2', null, `Criteria for ${label(v.stage)}`),
+        canManage ? h('button', { class: 'btn small primary', onclick: () => newCriterion(v, measures) }, 'Add criterion') : null),
+      h('p', { class: 'note' }, 'Written before the stage is attempted. Measured ones are counted from stored records at the moment you load this page; a judgement needs a named person to record what they saw.'),
+      g.criteria.length
+        ? table([
+          { title: 'Criterion', render: (c) => h('span', null, h('strong', null, c.title), h('div', { class: 'muted small' }, c.describes)) },
+          { title: 'Measure', render: (c) => c.measure_label },
+          { title: 'Target', num: true, render: target },
+          { title: 'Actual', num: true, render: actual },
+          { title: 'Due', render: (c) => (c.due_on ? h('span', { class: c.overdue && c.state !== 'met' ? 'warn-text' : '' }, c.due_on) : h('span', { class: 'na-rule' }, '\u2014')) },
+          { title: 'State', render: (c) => h('span', null, badge(STATE_TONE[c.state], STATE_WORD[c.state]), c.judged_note ? h('div', { class: 'muted small' }, c.judged_note) : null) },
+          { title: '', render: (c) => (canManage
+            ? h('div', { class: 'row' },
+              c.measure === 'judgement' ? h('button', { class: 'btn small', onclick: () => judge(v, c) }, 'Record a view') : null,
+              h('button', { class: 'btn small danger', onclick: async () => { await del(`/ventures/${v.id}/criteria/${c.id}`); toast('Removed'); rerender(); } }, 'Remove'))
+            : null) },
+        ], g.criteria)
+        : h('div', { class: 'empty' }, `Nothing is recorded for ${label(v.stage)}. Write down now what would prove this stage worked, before you find out.`),
+      g.notes.length ? h('ul', { class: 'notes' }, g.notes.map((n, i) => h('li', null, h('span', { class: 'marker' }, String(i + 1)), n))) : null),
+
+    h('div', { class: 'card' },
+      h('header', null, h('h2', null, 'Decisions'),
+        canManage ? h('div', { class: 'row' },
+          g.next_stage ? h('button', { class: 'btn small', onclick: () => recordDecision(v, g, 'stage_gate') }, 'Stage decision') : null,
+          h('button', { class: 'btn small primary', onclick: () => recordDecision(v, g, 'portfolio_review') }, 'Portfolio review')) : null),
+      h('p', { class: 'note' }, 'Each one keeps the evidence as it stood when it was taken, so a later reader sees what the decider saw rather than what the numbers became.'),
+      g.decisions.length
+        ? h('div', null, g.decisions.map((d) => h('details', { class: 'tile' },
+          h('summary', null,
+            badge(d.decision === 'stop' ? 'bad' : d.decision === 'pause' ? 'warn' : d.decision === 'scale' || d.decision === 'advance' ? 'ok' : 'muted', label(d.decision)),
+            h('strong', null, d.kind === 'stage_gate' ? `${label(d.from_stage)}${d.to_stage ? ` \u2192 ${label(d.to_stage)}` : ''}` : 'Portfolio review'),
+            h('span', { class: 'muted small' }, ago(d.decided_at)),
+            d.unmet_acknowledged ? badge('warn', 'Unmet acknowledged') : null),
+          h('p', null, d.rationale),
+          d.evidence?.criteria?.length
+            ? h('div', null, h('div', { class: 'col-head' }, 'What the records said at the time'),
+              table([
+                { title: 'Criterion', key: 'title' },
+                { title: 'Target', num: true, render: (c) => (c.target == null ? h('span', { class: 'na-rule' }, '\u2014') : String(c.target)) },
+                { title: 'Actual', num: true, render: (c) => (c.actual == null ? h('span', { class: 'na-rule' }, '\u2014') : String(c.actual)) },
+                { title: 'State', render: (c) => badge(STATE_TONE[c.state], STATE_WORD[c.state]) },
+              ], d.evidence.criteria))
+            : h('p', { class: 'note' }, 'No criteria existed when this was decided.'))))
+        : h('div', { class: 'empty' }, 'Nothing has been decided about this venture yet.')));
+}
+
+function newCriterion(v, measures) {
+  const title = h('input', { placeholder: 'Ten paying customers' });
+  const measure = h('select', null, measures.map((m) => h('option', { value: m.key }, m.label)));
+  const comparator = h('select', null, h('option', { value: 'at_least' }, 'At least'), h('option', { value: 'at_most' }, 'At most'));
+  const value = h('input', { type: 'number', min: '0', placeholder: '10' });
+  const due = h('input', { type: 'date' });
+  const hint = h('div', { class: 'hint' }, measures[0].describes);
+  const money_ = () => measures.find((m) => m.key === measure.value)?.money;
+  const sync = () => {
+    const m = measures.find((x) => x.key === measure.value);
+    hint.textContent = m.describes;
+    value.parentElement.style.display = measure.value === 'judgement' ? 'none' : '';
+    comparator.parentElement.style.display = measure.value === 'judgement' ? 'none' : '';
+  };
+  measure.onchange = sync;
+  modal(`Criterion for ${label(v.stage)}`, h('div', null,
+    h('p', { class: 'note' }, 'This is recorded against the stage the venture is in now, and cannot be written for a stage it has already left.'),
+    field('What has to be true', title),
+    field('Measured by', h('div', null, measure, hint)),
+    field('Comparator', comparator),
+    field('Target', value, 'A money target is in whole units of the venture currency.'),
+    field('Due by', due, 'Optional. A date that passes with the target unmet shows up in the data checks.')),
+  [{ label: 'Add', run: async () => {
+    const raw = value.value === '' ? undefined : Number(value.value);
+    await post(`/ventures/${v.id}/criteria`, {
+      stage: v.stage, title: title.value.trim(), measure: measure.value,
+      comparator: measure.value === 'judgement' ? undefined : comparator.value,
+      target_value: measure.value === 'judgement' ? undefined : (money_() ? Math.round((raw ?? 0) * 100) : raw),
+      due_on: due.value || undefined,
+    });
+    toast('Criterion recorded'); rerender();
+  } }]);
+  setTimeout(sync, 0);
+}
+
+function judge(v, c) {
+  const verdict = h('select', null, h('option', { value: 'met' }, 'Met'), h('option', { value: 'not_met' }, 'Not met'));
+  const note = h('textarea', { placeholder: 'What did you actually see?' });
+  modal(c.title, h('div', null,
+    h('p', { class: 'note' }, 'Nothing stored can settle this one, so your name goes on it along with the reason.'),
+    field('Verdict', verdict), field('What you saw', note)),
+  [{ label: 'Record', run: async () => {
+    await post(`/ventures/${v.id}/criteria/${c.id}/judge`, { judged: verdict.value, note: note.value.trim() });
+    toast('Recorded'); rerender();
+  } }]);
+}
+
+function recordDecision(v, g, kind) {
+  const options = kind === 'stage_gate'
+    ? [['advance', `Advance to ${label(g.next_stage ?? '')}`], ['revise', 'Revise and stay here'], ['hold', 'Hold'], ['stop', 'Stop the venture']]
+    : [['scale', 'Scale it up'], ['hold', 'Hold as is'], ['pause', 'Pause it'], ['stop', 'Close it']];
+  const decision = h('select', null, options.map(([k, lbl]) => h('option', { value: k }, lbl)));
+  const rationale = h('textarea', { placeholder: 'Why this, now, given what the records say' });
+  const ack = h('input', { type: 'checkbox' });
+  const unmetBlock = g.unmet.length
+    ? h('div', { class: 'banner warn' },
+      h('strong', null, `${g.unmet.length} criteria are not met: `), g.unmet.map((c) => c.title).join('; '),
+      h('div', { class: 'row', style: 'margin-top:8px' }, ack, h('span', null, 'I am deciding past these deliberately')))
+    : null;
+  modal(kind === 'stage_gate' ? 'Stage decision' : 'Portfolio review', h('div', null,
+    h('p', { class: 'note' }, 'The evidence as it stands right now is written into this record. Pausing or closing takes effect immediately and cancels work in flight.'),
+    unmetBlock,
+    field('Decision', decision),
+    field('Why', rationale, 'At least a sentence. This is the part a reader comes back for.')),
+  [{ label: 'Record decision', run: async () => {
+    await post(`/ventures/${v.id}/decisions`, { kind, decision: decision.value, rationale: rationale.value.trim(), acknowledge_unmet: ack.checked });
+    toast('Decision recorded'); rerender();
+  } }]);
+}
+
+/* ---------- Capital ---------- */
+
+/** What was put behind this venture and what it has drawn against that. Not cash. */
+async function capital(v) {
+  const c = await get(`/ventures/${v.id}/capital`);
+  const canEdit = v.caps['finance.write'];
+  const live = c.allocations.filter((a) => a.live);
+  const totals = Object.entries(c.current_by_currency);
+  const unalloc = Object.entries(c.unallocated_spend_by_currency);
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'grid g4' },
+      kpi('Allocated now', totals.length ? totals.map(([k, x]) => money(x.allocated_cents, k)).join(' + ') : 'Not available',
+        totals.length ? 'Across allocations covering today' : 'No allocation covers today', { na: !totals.length }),
+      kpi('Spent against it', totals.length ? totals.map(([k, x]) => money(x.spent_cents, k)).join(' + ') : 'Not available',
+        'Expenses recorded inside the period', { na: !totals.length }),
+      kpi('Remaining', totals.length ? totals.map(([k, x]) => money(x.remaining_cents, k)).join(' + ') : 'Not available',
+        'Against the decision, not a bank balance', { na: !totals.length }),
+      kpi('Months of allocation left', live.map((a) => a.months_of_allocation_left).filter((n) => n != null)[0] ?? 'Not available',
+        live.find((a) => a.months_of_allocation_left != null)?.months_basis ?? live[0]?.months_basis ?? 'Needs an allocation covering today.',
+        { na: !live.some((a) => a.months_of_allocation_left != null) })),
+
+    h('div', { class: 'card' },
+      h('header', null, h('h2', null, 'Allocations'),
+        canEdit ? h('button', { class: 'btn small primary', onclick: () => newAllocation(v) }, 'Allocate capital') : null),
+      c.allocations.length
+        ? table([
+          { title: 'Period', render: (a) => h('span', { class: 'nowrap' }, `${a.period_start} to ${a.period_end}`, a.live ? badge('ok', 'Current') : null) },
+          { title: 'Allocated', num: true, render: (a) => money(a.amount_cents, a.currency) },
+          { title: 'Spent', num: true, render: (a) => h('span', { class: a.overspent ? 'warn-text' : '' }, money(a.spent_cents, a.currency)) },
+          { title: 'Used', num: true, render: (a) => (a.used_pct == null ? h('span', { class: 'na-rule' }, '\u2014') : `${a.used_pct}%`) },
+          { title: 'Remaining', num: true, render: (a) => money(a.remaining_cents, a.currency) },
+          { title: 'Burn / month', num: true, render: (a) => (a.monthly_burn_cents == null ? h('span', { class: 'na-rule', title: a.burn_basis }, '\u2014') : money(a.monthly_burn_cents, a.currency)) },
+          { title: 'Note', render: (a) => a.note || h('span', { class: 'na-rule' }, '\u2014') },
+          { title: '', render: (a) => (canEdit ? h('button', { class: 'btn small danger', onclick: async () => { await del(`/ventures/${v.id}/capital/${a.id}`); toast('Removed'); rerender(); } }, 'Remove') : null) },
+        ], c.allocations)
+        : h('div', { class: 'empty' }, 'Nothing allocated. Spend is still recorded, but nothing says how much this venture was meant to cost.'),
+      unalloc.length
+        ? h('div', { class: 'banner warn' }, 'Outside every allocation period: ', unalloc.map(([k, n]) => money(n, k)).join(' + '), '. Real money that no allocation covers.')
+        : null,
+      h('ul', { class: 'notes' }, c.notes.map((n, i) => h('li', null, h('span', { class: 'marker' }, String(i + 1)), n)))));
+}
+
+function newAllocation(v) {
+  const amount = h('input', { type: 'number', min: '1', step: '0.01', placeholder: '50000' });
+  const currency = h('input', { value: v.base_currency ?? 'USD', maxlength: '3' });
+  const start = h('input', { type: 'date' });
+  const end = h('input', { type: 'date' });
+  const note = h('input', { placeholder: 'What this is meant to buy' });
+  modal('Allocate capital', h('div', null,
+    h('p', { class: 'note' }, 'This records a decision about money, not a transfer. Nothing here is connected to a bank.'),
+    field('Amount', amount), field('Currency', currency),
+    field('From', start), field('To', end),
+    field('Note', note)),
+  [{ label: 'Allocate', run: async () => {
+    await post(`/ventures/${v.id}/capital`, {
+      amount_cents: Math.round(Number(amount.value) * 100), currency: currency.value.trim().toUpperCase(),
+      period_start: start.value, period_end: end.value, note: note.value.trim() || undefined,
+    });
+    toast('Allocated'); rerender();
+  } }]);
 }

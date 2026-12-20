@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { all, get, run, id, parse } from './db.js';
+import { all, get, run, id } from './db.js';
 import { audit } from './audit.js';
 import { bad, conflict } from './context.js';
 
@@ -50,7 +50,7 @@ export function monthlyCents(v) {
 }
 
 export function createVendor(ctx, actor, ventureId, input) {
-  const d = parse(Vendor, input);
+  const d = Vendor.parse(input);
   if ((d.cost_cents == null) !== (d.currency == null)) throw bad('A cost needs a currency, and a currency needs a cost');
   if (d.cost_cents != null && !['monthly', 'annual'].includes(d.billing)) throw bad('Only monthly and annual billing carry a fixed cost. Record usage-priced tools as usage.');
   const norm = normalize(d.name);
@@ -68,7 +68,7 @@ export function createVendor(ctx, actor, ventureId, input) {
 export function updateVendor(ctx, actor, vendorId, input) {
   const v = get(ctx.db, 'SELECT * FROM vendors WHERE id=?', vendorId);
   if (!v) throw bad('No such supplier');
-  const d = parse(Vendor.partial(), input);
+  const d = Vendor.partial().parse(input);
   const next = { ...v, ...d };
   if ((next.cost_cents == null) !== (next.currency == null)) throw bad('A cost needs a currency, and a currency needs a cost');
   if (next.cost_cents != null && !['monthly', 'annual'].includes(next.billing)) throw bad('Only monthly and annual billing carry a fixed cost. Record usage-priced tools as usage.');
